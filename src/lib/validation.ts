@@ -35,8 +35,8 @@ export function validateRegistration(data: Partial<RegistrationFormData>): Valid
 
   if (!arrival) {
     errors.arrival_date = "Arrival date is required.";
-  } else if (arrival < EVENT_CONFIG.earliestArrival || arrival > EVENT_CONFIG.latestDeparture) {
-    errors.arrival_date = `Arrival must be between ${EVENT_CONFIG.earliestArrival} and ${EVENT_CONFIG.latestDeparture}. The event runs May 27–31; arrivals from May 26 are accepted.`;
+  } else if (arrival < EVENT_CONFIG.earliestArrival || arrival > EVENT_CONFIG.eventEnd) {
+    errors.arrival_date = `Arrival must be between ${EVENT_CONFIG.earliestArrival} and ${EVENT_CONFIG.eventEnd}. The event runs May 27–31.`;
   }
 
   if (!departure) {

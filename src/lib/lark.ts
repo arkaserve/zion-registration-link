@@ -32,10 +32,9 @@ export function registrationLarkMessage(params: {
   departureDate: string;
   status: string;
   total: number;
-  capacity: number;
+  capacity: number | null;
 }): string {
   const { name, email, registrationType, attendeeCount, arrivalDate, departureDate, status, total, capacity } = params;
-  const pct = Math.round((total / capacity) * 100);
   return [
     `🙏 New HC 2027 Registration`,
     `Name: ${name}`,
@@ -44,7 +43,7 @@ export function registrationLarkMessage(params: {
     `Attendees: ${attendeeCount}`,
     `Arrival: ${arrivalDate}  |  Departure: ${departureDate}`,
     `Status: ${status.toUpperCase()}`,
-    `Capacity: ${total}/${capacity} (${pct}%)`,
+    capacity ? `Capacity: ${total}/${capacity} (${Math.round((total / capacity) * 100)}%)` : `Registrations so far: ${total}`,
   ].join("\n");
 }
 
@@ -52,13 +51,13 @@ export function cancellationLarkMessage(params: {
   name: string;
   email: string;
   total: number;
-  capacity: number;
+  capacity: number | null;
 }): string {
   const { name, email, total, capacity } = params;
   return [
     `❌ HC 2027 Registration Cancelled`,
     `Name: ${name}`,
     `Email: ${email}`,
-    `Remaining: ${total}/${capacity}`,
+    capacity ? `Remaining: ${total}/${capacity}` : `Registrations now: ${total}`,
   ].join("\n");
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { buildNightSummary } from "@/lib/reportUtils";
+import { registrationLimit } from "@/lib/limit";
 import { RegistrationRow } from "@/types/registration";
 
 export async function GET(req: NextRequest) {
@@ -29,7 +30,6 @@ export async function GET(req: NextRequest) {
   }
 
   const rows: RegistrationRow[] = data ?? [];
-  const MAX_REGISTRATIONS = parseInt(process.env.MAX_REGISTRATIONS ?? "300", 10);
   const activeCount = rows.filter((r) => r.status !== "cancelled").length;
 
   const summary = {
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     total_attendees: rows.reduce((s, r) => s + r.attendee_count, 0),
     transport_requested: rows.filter((r) => r.needs_transport && r.status !== "cancelled").length,
     consent_email: rows.filter((r) => r.consent_email).length,
-    capacity: { used: activeCount, max: MAX_REGISTRATIONS },
+    capacity: { used: activeCount, max: registrationLimit() },
     by_status: {
       pending:   rows.filter((r) => r.status === "pending").length,
       confirmed: rows.filter((r) => r.status === "confirmed").length,

@@ -5,9 +5,8 @@
   min-height: 100dvh;
 }
 
-/* Picture and theme share the left column; the sign-in panel takes the right. */
-.photo,
-.theme {
+/* The picture takes the left column; the theme and sign-in form take the right. */
+.photo {
   grid-column: 1;
   grid-row: 1;
 }
@@ -48,9 +47,11 @@
   isolation: isolate;
   overflow: hidden;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 32px;
+  gap: 30px;
+  padding: 32px 28px;
   box-shadow: -18px 0 50px rgba(0, 20, 39, 0.22);
 }
 
@@ -110,41 +111,42 @@
   color: #56566b;
 }
 
-/* The event theme, along the bottom of the picture. */
+/* The event theme, at the top of the sign-in panel. */
 .theme {
-  align-self: end;
-  position: relative;
-  margin: 0 24px 22px;
-  padding: 14px 22px;
+  width: 100%;
+  max-width: 440px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px 20px;
   border-radius: 14px;
   border-top: 3px solid #e6c566;
-  background: rgba(0, 20, 39, 0.78);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  background: #001427;
+  box-shadow: 0 10px 28px rgba(0, 20, 39, 0.22);
   color: #fff;
   text-align: center;
   font-family: Georgia, "Times New Roman", serif;
 }
 
 .theme figcaption {
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #e6c566;
 }
 
 .theme blockquote {
   margin: 0;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: 15.5px;
   font-style: italic;
   line-height: 1.5;
   text-wrap: balance;
 }
 
 .theme blockquote[lang="te"] {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 14px;
   font-style: normal;
 }
@@ -157,34 +159,25 @@
   color: #e6c566;
 }
 
-/* Shorter laptop screens: a slimmer banner, so the doorway stays in view. */
-@media (min-width: 900px) and (max-height: 750px) {
-  .theme {
-    margin: 0 14px 10px;
-    padding: 7px 14px 8px;
-  }
-
-  .theme figcaption {
-    margin-bottom: 2px;
-    font-size: 11.5px;
-  }
-
-  .theme blockquote {
-    font-size: 13.5px;
-    line-height: 1.45;
-  }
-
-  .theme blockquote[lang="te"] {
-    margin-top: 1px;
-    font-size: 12.5px;
-  }
+/* Shorter laptop screens: tighten up so theme and form fit without scrolling. */
+@media (min-width: 900px) and (max-height: 820px) {
+  .panel { gap: 16px; padding: 14px 24px; }
+  .theme { padding: 9px 14px 10px; }
+  .theme figcaption { margin-bottom: 3px; font-size: 11.5px; }
+  .theme blockquote { font-size: 13px; line-height: 1.4; }
+  .theme blockquote[lang="te"] { margin-top: 2px; font-size: 12px; }
+  .church::after { margin: 6px auto 8px; }
+  .title { font-size: 26px; }
+  .subtitle { margin: 2px 0 14px; }
+  .body input { margin-bottom: 10px !important; padding-top: 9px !important; padding-bottom: 9px !important; }
+  .body button { padding-top: 11px !important; padding-bottom: 11px !important; }
 }
 
 /* Tablets and phones: the picture across the top, the panel below it. */
 @media (max-width: 899px) {
   .screen {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(190px, 32dvh) 1fr auto;
+    grid-template-rows: minmax(130px, 22dvh) 1fr;
   }
 
   .panel {
@@ -192,20 +185,14 @@
     grid-row: 2;
   }
 
-  /* Below the form, so it does not cover the building. */
-  .theme {
-    grid-row: 3;
-    margin: 0;
-    border-radius: 0;
-    background: #001427;
-  }
-
   .photo::before {
     background-position: 54% center;
   }
 
   .panel {
-    padding: 22px 24px;
+    justify-content: flex-start;
+    gap: 18px;
+    padding: 18px 18px 22px;
     box-shadow: 0 -12px 34px rgba(0, 20, 39, 0.2);
   }
 

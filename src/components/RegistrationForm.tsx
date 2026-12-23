@@ -2,17 +2,7 @@
 import { useState, useRef, useCallback } from "react";
 import { RegistrationFormData, EVENT_CONFIG } from "@/types/registration";
 import { validateRegistration, hasErrors, ValidationErrors } from "@/lib/validation";
-
-const US_STATES = [
-  "Alabama","Alaska","Arizona","Arkansas","California","Colorado","Connecticut",
-  "Delaware","Florida","Georgia","Hawaii","Idaho","Illinois","Indiana","Iowa",
-  "Kansas","Kentucky","Louisiana","Maine","Maryland","Massachusetts","Michigan",
-  "Minnesota","Mississippi","Missouri","Montana","Nebraska","Nevada","New Hampshire",
-  "New Jersey","New Mexico","New York","North Carolina","North Dakota","Ohio",
-  "Oklahoma","Oregon","Pennsylvania","Rhode Island","South Carolina","South Dakota",
-  "Tennessee","Texas","Utah","Vermont","Virginia","Washington","West Virginia",
-  "Wisconsin","Wyoming","District of Columbia",
-];
+import { US_STATES } from "@/lib/states";
 
 const EMPTY: RegistrationFormData = {
   full_name: "",
@@ -302,7 +292,7 @@ export default function RegistrationForm() {
             >
               <option value="">— Select State —</option>
               {US_STATES.map((s) => (
-                <option key={s} value={s}>{s}</option>
+                <option key={s.code} value={s.code}>{s.name}</option>
               ))}
             </select>
           </Field>
@@ -320,8 +310,8 @@ export default function RegistrationForm() {
             fontStyle: "italic",
           }}
         >
-          The event runs <strong>May 27–31, 2027</strong>. Arrivals from May 26
-          and departures through June 1 are accepted to allow travel flexibility.
+          The event runs <strong>May 27–31, 2027</strong>. Arrive between May 27 and 31;
+          departures through June 1 are accepted to allow travel flexibility.
         </p>
         <Field id="registration_type" label="Registration Type" required error={showError("registration_type")}>
           <select
@@ -345,7 +335,7 @@ export default function RegistrationForm() {
               type="date"
               value={data.arrival_date}
               min={EVENT_CONFIG.earliestArrival}
-              max={EVENT_CONFIG.latestDeparture}
+              max={EVENT_CONFIG.eventEnd}
               onChange={(e) => set("arrival_date", e.target.value)}
               onBlur={() => handleBlur("arrival_date")}
               aria-required
@@ -435,7 +425,7 @@ export default function RegistrationForm() {
             label="Pickup location / details"
             required
             error={showError("pickup_details")}
-            hint="e.g. 'DFW Terminal D, arriving May 26 at 3 pm on United 123'"
+            hint="e.g. 'DFW Terminal D, arriving May 27 at 3 pm on United 123'"
           >
             <textarea
               id="pickup_details"

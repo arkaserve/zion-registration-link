@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { sendWaitlistPromotionEmail } from "@/lib/email";
 import { notifyLark, cancellationLarkMessage } from "@/lib/lark";
+import { registrationLimit } from "@/lib/limit";
 
 export async function PATCH(req: NextRequest) {
   // ── Auth ─────────────────────────────────────────────────────────
@@ -55,8 +56,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ message: "Update failed." }, { status: 500 });
   }
 
-  const MAX_REGISTRATIONS = parseInt(process.env.MAX_REGISTRATIONS ?? "300", 10);
-
   // ── When cancelling: notify Lark + auto-promote first waitlisted ──
   if (newStatus === "cancelled" && prevStatus !== "cancelled") {
     // Count remaining active
@@ -70,7 +69,7 @@ export async function PATCH(req: NextRequest) {
         name: row.full_name,
         email: row.email,
         total: remaining ?? 0,
-        capacity: MAX_REGISTRATIONS,
+        capacity: registrationLimit(),
       })
     );
 

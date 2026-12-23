@@ -1,6 +1,10 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
-import { PICKUP_VOLUNTEERS } from "@/lib/volunteers";
+import TravelBoard from "./TravelBoard";
+import { downloadCsv } from "@/lib/csv";
+import { alertNote, type AlertNote } from "@/lib/alertNote";
+import dash from "./dashboard.module.css";
+import { stateName } from "@/lib/states";
 import PrintList from "./PrintList";
 import login from "./login.module.css";
 import { EVENT_CONFIG } from "@/types/registration";
@@ -17,7 +21,7 @@ type Stats = {
 
 type DashData = {
   stats: Stats;
-  capacity: { used: number; max: number };
+  capacity: { used: number; max: number | null }; // null: no limit
   nights: NightItem[];
   states: StateItem[];
   registrations: RegItem[];
@@ -35,7 +39,7 @@ function isoToLabel(iso: string) {
 
 function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string, unknown>[]): DashData {
   const byStatus = summary.by_status as Record<string, number>;
-  const cap      = summary.capacity   as { used: number; max: number };
+  const cap      = summary.capacity   as { used: number; max: number | null };
   const nights   = (summary.night_summary as Array<{ date: string; attendees: number }>).map(n => ({
     attendees: n.attendees, ...isoToLabel(n.date),
   }));
@@ -50,7 +54,7 @@ function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string,
 
   const stateMap = new Map<string, number>();
   for (const r of rawRegs) {
-    const s = (r.state_province as string) || "Unknown";
+    const s = stateName((r.state_province as string) || "") || "Unknown";
     stateMap.set(s, (stateMap.get(s) ?? 0) + 1);
   }
   const states: StateItem[] = [...stateMap.entries()]
@@ -61,7 +65,7 @@ function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string,
     id:            r.id as string,
     name:          r.full_name as string,
     email:         r.email as string,
-    state:         (r.state_province as string) || "",
+    state:         stateName((r.state_province as string) || ""),
     city:          (r.city as string) || "",
     arrival:       isoToLabel(r.arrival_date as string).date,
     type:          typeOf(r),
@@ -119,8 +123,8 @@ export default function AdminDashboard() {
   const [confirmingAll, setConfirmingAll] = useState(false);
   const [travelEdits,  setTravelEdits]   = useState<Record<string, string>>({}); // id -> travel_group text
   const [savingTravel, setSavingTravel]  = useState<string | null>(null);         // id being saved
-  const [travelFilter, setTravelFilter]  = useState<"all" | "transport">("all");
   const [assignErr,    setAssignErr]     = useState("");
+  const [assignNote,   setAssignNote]    = useState<AlertNote | null>(null);
 
   // Restore token from sessionStorage
   useEffect(() => {
@@ -218,20 +222,7 @@ export default function AdminDashboard() {
       i + 1, r.name, r.email, r.phone, r.state, r.city, r.arrival, r.arrivalTime, r.departure, r.type, r.pax, r.status,
       r.needsTransport ? "Yes" : "No", r.pickupDetails, r.pickupBy, r.dropBy, r.travelGroup,
     ]);
-    // Stop text typed by registrants from running as a spreadsheet formula.
-    const safe = (v: unknown) => String(v).replace(/^(?=[=@]|[+-](?![\d\s()-]*$))/, "'");
-    const csv = [header, ...rows]
-      .map(row => row.map(v => `"${safe(v).replace(/"/g, '""')}"`).join(","))
-      .join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `hc2027-registrations-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadCsv(`hc2027-registrations-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...rows]);
   }
 
   // ── Confirm All Pending ─────────────────────────────────────────────────────
@@ -278,6 +269,7 @@ export default function AdminDashboard() {
     if (!token) return;
     setSavingTravel(id);
     setAssignErr("");
+    setAssignNote(null);
     try {
       const res = await fetch(`/api/admin/registrations/${id}`, {
         method: "PATCH",
@@ -285,6 +277,8 @@ export default function AdminDashboard() {
         body: JSON.stringify({ [field === "pickupBy" ? "pickup_by" : "drop_by"]: name }),
       });
       if (res.ok) {
+        const saved = await res.json().catch(() => ({}));
+        setAssignNote(alertNote(saved.alerts));
         setData(prev => prev && {
           ...prev,
           registrations: prev.registrations.map(r => (r.id === id ? { ...r, [field]: name } : r)),
@@ -345,16 +339,16 @@ export default function AdminDashboard() {
     return (
       <div className={login.screen}>
         <div className={login.photo} role="img" aria-label="Zion Prayer House building" />
-        <figure className={login.theme}>
-          <figcaption>Holy Convocation 2027 - Theme</figcaption>
-          <blockquote>
-            “{EVENT_CONFIG.theme}” <cite>{EVENT_CONFIG.themeReference}</cite>
-          </blockquote>
-          <blockquote lang="te">
-            “{EVENT_CONFIG.themeTelugu}” <cite>{EVENT_CONFIG.themeTeluguReference}</cite>
-          </blockquote>
-        </figure>
         <div className={login.panel}>
+          <figure className={login.theme}>
+            <figcaption>Holy Convocation 2027 - Theme</figcaption>
+            <blockquote>
+              “{EVENT_CONFIG.theme}” <cite>{EVENT_CONFIG.themeReference}</cite>
+            </blockquote>
+            <blockquote lang="te">
+              “{EVENT_CONFIG.themeTelugu}” <cite>{EVENT_CONFIG.themeTeluguReference}</cite>
+            </blockquote>
+          </figure>
           <div className={login.body}>
           <p className={login.church}>Zion Prayer House</p>
           <h1 className={login.title}>Organiser Sign In</h1>
@@ -444,8 +438,8 @@ export default function AdminDashboard() {
   if (!data) return null;
 
   const { stats, capacity, nights, states, registrations } = data;
-  const pct       = capacity.max > 0 ? Math.round((capacity.used / capacity.max) * 100) : 0;
-  const available = capacity.max - capacity.used;
+  const limit     = capacity.max;
+  const pct       = limit ? Math.round((capacity.used / limit) * 100) : 0;
   const filtered  = statusFilter === "all" ? registrations : registrations.filter(r => r.status === statusFilter);
 
   return (
@@ -454,36 +448,17 @@ export default function AdminDashboard() {
     <div className="screen-only" style={{ minHeight: "100vh", background: "#f4f6fb", fontFamily: "inherit" }}>
 
       {/* ── Header ─────────────────────────────────────────────── */}
-      <header style={{
-        background: "linear-gradient(135deg, #1a1a2e 0%, #2d1b4e 50%, #CE0F3D 100%)",
-        padding: "0 32px",
-        display: "flex", alignItems: "center", justifyContent: "space-between",
-        flexWrap: "wrap", gap: 12, minHeight: 72,
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div style={{
-            width: 42, height: 42, borderRadius: 10,
-            background: "rgba(255,255,255,0.15)",
-            display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20,
-          }}>🏛️</div>
+      <header className={dash.header}>
+        <div className={dash.brand}>
+          <div className={dash.logo}>🏛️</div>
           <div>
-            <div style={{ color: "#fff", fontWeight: 800, fontSize: 18, letterSpacing: "0.01em" }}>
-              HC 2027 — Organiser Dashboard
-            </div>
-            <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>
-              Zion Prayer House, Dallas · HOLY CONVOCATION 2027
-            </div>
+            <div className={dash.heading}>HC 2027 — Organiser Dashboard</div>
+            <div className={dash.subheading}>Zion Prayer House, Dallas · HOLY CONVOCATION 2027</div>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <button onClick={() => { sessionStorage.removeItem("hc2027_admin_token"); setToken(null); setData(null); }} style={{
-            background: "rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.7)",
-            padding: "5px 14px", borderRadius: 20, fontSize: 12, fontWeight: 500,
-            border: "1px solid rgba(255,255,255,0.2)", cursor: "pointer",
-          }}>
-            Sign out
-          </button>
-        </div>
+        <button type="button" className={dash.signOut} onClick={() => { sessionStorage.removeItem("hc2027_admin_token"); setToken(null); setData(null); }}>
+          Sign out
+        </button>
       </header>
 
       {fetchErr && (
@@ -493,48 +468,47 @@ export default function AdminDashboard() {
       )}
 
       {/* ── Tab nav ────────────────────────────────────────────── */}
-      <nav style={{ background: "#fff", borderBottom: "1px solid #e5e7eb", padding: "0 32px", display: "flex", gap: 0, alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ display: "flex" }}>
+      <nav className={dash.tabs}>
+        <div className={dash.tabList}>
           {(["overview", "registrations", "travel"] as Tab[]).map(t => (
-            <button key={t} onClick={() => setTab(t)} style={{
-              background: "none", border: "none", padding: "15px 22px",
-              fontWeight: tab === t ? 700 : 500, fontSize: 14, cursor: "pointer",
-              color: tab === t ? "#CE0F3D" : "#666",
-              borderBottom: tab === t ? "3px solid #CE0F3D" : "3px solid transparent",
-              letterSpacing: "0.01em", transition: "color 0.15s",
-            }}>
-              {t === "overview" ? "📊 Overview" : t === "registrations" ? "📋 All Registrations" : "✈️ Travel Assignments"}
+            <button key={t} type="button" className={dash.tab} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>
+              {t === "overview" ? "📊 Overview" : t === "registrations" ? "📋 All Registrations" : "🚐 Transportation"}
             </button>
           ))}
         </div>
-        {lastRefresh && (
-          <span style={{ fontSize: 12, color: "#bbb", paddingRight: 8 }}>
-            Updated {lastRefresh}
-          </span>
-        )}
+        {lastRefresh && <span className={dash.updated}>Updated {lastRefresh}</span>}
       </nav>
 
-      <main style={{ padding: "28px 32px", maxWidth: 1300, margin: "0 auto" }}>
+      <main className={dash.main}>
 
         {tab === "overview" && (
           <>
             {/* ── KPI cards ───────────────────────────────────── */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 14, marginBottom: 24 }}>
+            <div className={dash.kpis}>
               <KpiCard icon="📋" value={stats.total}            label="Registrations"    color="#6366f1" bg="#eef2ff" />
               <KpiCard icon="✅" value={stats.confirmed}        label="Confirmed"         color="#10b981" bg="#ecfdf5" />
-              <KpiCard icon="🎟️" value={available}              label="Spots Left"        color="#059669" bg="#d1fae5" />
+              {limit !== null && (
+                <KpiCard icon="🎟️" value={limit - capacity.used} label="Spots Left" color="#059669" bg="#d1fae5" />
+              )}
               <KpiCard icon="🧑‍🤝‍🧑" value={stats.totalAttendees} label="Total Attendees"   color="#8b5cf6" bg="#f5f3ff" />
               <KpiCard icon="🚐" value={stats.transportNeeded}  label="Need Transport"    color="#0891b2" bg="#ecfeff" />
             </div>
 
             {/* ── Row 2: Capacity ring + Type breakdown ───────── */}
-            <div style={{ display: "grid", gridTemplateColumns: "clamp(280px,30%,360px) 1fr", gap: 18, marginBottom: 18, alignItems: "start" }}>
-              <Card title="Capacity">
-                <CapacityRing
-                  used={capacity.used} max={capacity.max} pct={pct}
-                  confirmed={stats.confirmed} pending={stats.pending}
-                  waitlisted={stats.waitlisted} cancelled={stats.cancelled}
-                />
+            <div className={dash.summaryRow}>
+              <Card title={limit === null ? "Registered So Far" : "Capacity"}>
+                {limit === null ? (
+                  <OpenCount
+                    people={stats.totalAttendees} registrations={capacity.used}
+                    confirmed={stats.confirmed} pending={stats.pending} cancelled={stats.cancelled}
+                  />
+                ) : (
+                  <CapacityRing
+                    used={capacity.used} max={limit} pct={pct}
+                    confirmed={stats.confirmed} pending={stats.pending}
+                    waitlisted={stats.waitlisted} cancelled={stats.cancelled}
+                  />
+                )}
               </Card>
               <Card title="Registration Breakdown">
                 <RegTypeBars single={stats.singleReg} family={stats.familyReg} total={stats.total} />
@@ -549,7 +523,7 @@ export default function AdminDashboard() {
             </div>
 
             {/* ── Row 3: Night demand + Countries ─────────────── */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr clamp(240px,28%,310px)", gap: 18, marginBottom: 18 }}>
+            <div className={dash.chartRow}>
               <Card title="Daily Attendance Estimate">
                 <NightChart nights={nights} />
               </Card>
@@ -560,7 +534,7 @@ export default function AdminDashboard() {
 
             {/* ── Quick actions ────────────────────────────────── */}
             <Card title="Quick Actions">
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <div className={dash.actions}>
                 <ActionBtn icon="📧" label="Send Reminder Emails" color="#6366f1" onClick={() => alert("Email reminders — coming soon! Configure RESEND_API_KEY to enable.")} />
                 <ActionBtn icon="📥" label="Export CSV"           color="#059669" onClick={handleExportCSV} />
                 <ActionBtn icon="🖨️" label="Print Registered List"         color="#0891b2" onClick={() => window.print()} />
@@ -581,180 +555,28 @@ export default function AdminDashboard() {
           </>
         )}
 
-        {tab === "travel" && (() => {
-          const travelRegs = registrations
-            .filter(r => r.status !== "cancelled")
-            .filter(r => travelFilter === "all" || r.needsTransport)
-            .sort((a, b) => a.state.localeCompare(b.state) || a.city.localeCompare(b.city));
-
-          return (
-            <div>
-              <Card title="Travel Assignments">
-                <div style={{ marginBottom: 16, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: "#555" }}>Show:</span>
-                  {[["all", "All Registrants"], ["transport", "🚐 Needs Transport Only"]] .map(([v, label]) => (
-                    <button key={v} onClick={() => setTravelFilter(v as "all" | "transport")} style={{
-                      padding: "7px 18px", borderRadius: 20, border: "none", cursor: "pointer",
-                      fontSize: 13, fontWeight: travelFilter === v ? 700 : 500,
-                      background: travelFilter === v ? "#1a1a2e" : "#f4f6fb",
-                      color: travelFilter === v ? "#fff" : "#777",
-                    }}>{label}</button>
-                  ))}
-                  <span style={{ marginLeft: "auto", fontSize: 12, color: "#aaa" }}>{travelRegs.length} registrant{travelRegs.length !== 1 ? "s" : ""}</span>
-                </div>
-
-                {data && !data.assignmentsReady && (
-                  <div role="alert" style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 8, background: "#fef3c7", color: "#92400e", fontSize: 13 }}>
-                    Pickup and drop can&apos;t be saved yet. Run <strong>supabase/migrations/005_travel_columns.sql</strong> in the Supabase SQL Editor, then refresh.
-                  </div>
-                )}
-                {assignErr && (
-                  <div role="alert" style={{ marginBottom: 14, padding: "12px 16px", borderRadius: 8, background: "#fee2e2", color: "#991b1b", fontSize: 13 }}>
-                    {assignErr}
-                  </div>
-                )}
-
-                <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #e5e7eb" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-                    <thead>
-                      <tr style={{ background: "linear-gradient(to right,#1a1a2e,#2d1b4e)", color: "#fff" }}>
-                        {["#","Name","State / City","Pax","Arrival","Departure","Transport","Pickup by","Drop by","Travel Group",""].map(h => (
-                          <th key={h} style={{ padding: "13px 14px", textAlign: "left", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {travelRegs.map((r, i) => {
-                        const editVal = travelEdits[r.id] ?? r.travelGroup;
-                        const isDirty = travelEdits[r.id] !== undefined && travelEdits[r.id] !== r.travelGroup;
-                        return (
-                          <tr key={r.id}
-                            style={{ background: i % 2 === 0 ? "#fff" : "#fafafa" }}
-                            onMouseEnter={e => (e.currentTarget.style.background = "#f0f4ff")}
-                            onMouseLeave={e => (e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#fafafa")}
-                          >
-                            <td style={tdStyle}><span style={{ color: "#bbb", fontSize: 12 }}>{String(i+1).padStart(2,"0")}</span></td>
-                            <td style={{ ...tdStyle, fontWeight: 700, color: "#1a1a2e" }}>
-                              {r.name}
-                              <div style={{ fontWeight: 400, fontSize: 12, color: "#888", whiteSpace: "nowrap" }}>{r.phone}</div>
-                            </td>
-                            <td style={{ ...tdStyle, fontSize: 12 }}>
-                              {r.state}
-                              <div style={{ color: "#888" }}>{r.city}</div>
-                            </td>
-                            <td style={{ ...tdStyle, textAlign: "center", fontWeight: 700 }}>{r.pax}</td>
-                            <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>
-                              {r.arrival}
-                              <div style={{ fontSize: 12, color: "#888" }}>{r.arrivalTime}</div>
-                            </td>
-                            <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>{r.departure}</td>
-                            <td style={{ ...tdStyle, maxWidth: 200 }}>
-                              {r.needsTransport
-                                ? <span style={{ background: "#dbeafe", color: "#1d4ed8", padding: "3px 10px", borderRadius: 20, fontSize: 11, fontWeight: 700 }}>🚐 Yes</span>
-                                : <span style={{ color: "#aaa", fontSize: 12 }}>—</span>}
-                              {r.pickupDetails && <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>{r.pickupDetails}</div>}
-                            </td>
-                            {(["pickupBy", "dropBy"] as const).map(field => (
-                              <td key={field} style={tdStyle}>
-                                <select
-                                  aria-label={`${field === "pickupBy" ? "Pickup" : "Drop"} by, for ${r.name}`}
-                                  value={r[field]}
-                                  disabled={!data?.assignmentsReady || savingTravel === r.id}
-                                  onChange={e => assignVolunteer(r.id, field, e.target.value)}
-                                  style={{
-                                    padding: "7px 8px", borderRadius: 6, fontSize: 13, fontFamily: "inherit", minWidth: 140,
-                                    border: r[field] ? "1px solid #10b981" : "1px solid #e5e7eb",
-                                    background: r[field] ? "#f0fdf4" : "#fff",
-                                  }}
-                                >
-                                  <option value="">— Assign —</option>
-                                  {PICKUP_VOLUNTEERS.map(name => <option key={name} value={name}>{name}</option>)}
-                                </select>
-                              </td>
-                            ))}
-                            <td style={{ ...tdStyle, minWidth: 200 }}>
-                              <input
-                                type="text"
-                                value={editVal}
-                                placeholder="e.g. DFW Group A"
-                                onChange={e => setTravelEdits(prev => ({ ...prev, [r.id]: e.target.value }))}
-                                onKeyDown={e => { if (e.key === "Enter") saveTravelGroup(r.id); }}
-                                style={{
-                                  width: "100%", padding: "7px 10px", borderRadius: 6, fontSize: 13,
-                                  border: isDirty ? "2px solid #f59e0b" : "1px solid #e5e7eb",
-                                  fontFamily: "inherit", outline: "none",
-                                }}
-                              />
-                            </td>
-                            <td style={tdStyle}>
-                              <button
-                                onClick={() => saveTravelGroup(r.id)}
-                                disabled={savingTravel === r.id}
-                                style={{
-                                  background: isDirty ? "#f59e0b" : "#10b981",
-                                  color: "#fff", border: "none", borderRadius: 6,
-                                  padding: "6px 14px", fontSize: 12, fontWeight: 700,
-                                  cursor: savingTravel === r.id ? "not-allowed" : "pointer",
-                                  whiteSpace: "nowrap",
-                                  opacity: savingTravel === r.id ? 0.6 : 1,
-                                }}
-                              >
-                                {savingTravel === r.id ? "Saving…" : isDirty ? "💾 Save" : r.travelGroup ? "✓ Saved" : "Assign"}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {travelRegs.length === 0 && (
-                        <tr><td colSpan={11} style={{ ...tdStyle, textAlign: "center", padding: 48, color: "#bbb" }}>
-                          No registrations found.
-                        </td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <DriverSchedule registrations={registrations} />
-
-                {/* Summary by state */}
-                {travelRegs.length > 0 && (() => {
-                  const byState = new Map<string, RegItem[]>();
-                  for (const r of travelRegs) {
-                    const s = r.state || "Unknown";
-                    if (!byState.has(s)) byState.set(s, []);
-                    byState.get(s)!.push(r);
-                  }
-                  return (
-                    <div style={{ marginTop: 24, borderTop: "1px solid #f0f0f0", paddingTop: 20 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: "#555", marginBottom: 12 }}>By State / Area</div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                        {[...byState.entries()].map(([state, regs]) => (
-                          <div key={state} style={{
-                            background: "#f4f6fb", borderRadius: 8, padding: "10px 16px",
-                            border: "1px solid #e5e7eb", minWidth: 180,
-                          }}>
-                            <div style={{ fontWeight: 700, color: "#1a1a2e", fontSize: 13 }}>📍 {state}</div>
-                            <div style={{ fontSize: 12, color: "#666", marginTop: 4 }}>{regs.length} registrant{regs.length !== 1 ? "s" : ""} · {regs.reduce((s,r) => s + r.pax, 0)} pax</div>
-                            <div style={{ fontSize: 11, color: "#aaa", marginTop: 2 }}>{regs.filter(r => r.needsTransport).length} need transport</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </Card>
-            </div>
-          );
-        })()}
+        {tab === "travel" && (
+          <TravelBoard
+            registrations={registrations}
+            ready={data.assignmentsReady}
+            savingId={savingTravel}
+            error={assignErr}
+            note={assignNote}
+            onNoteClose={() => setAssignNote(null)}
+            groupEdits={travelEdits}
+            onGroupChange={(id, value) => setTravelEdits(prev => ({ ...prev, [id]: value }))}
+            onGroupSave={saveTravelGroup}
+            onAssign={assignVolunteer}
+          />
+        )}
 
         {tab === "registrations" && (
           <Card title="All Registrations">
             {/* Filter bar */}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 20, alignItems: "center" }}>
+            <div className={dash.filters}>
               {["all","confirmed","pending","waitlisted","cancelled"].map(s => (
-                <button key={s} onClick={() => setStatusFilter(s)} style={{
-                  padding: "7px 18px", borderRadius: 20, border: "none", cursor: "pointer",
-                  fontSize: 13, fontWeight: statusFilter === s ? 700 : 500,
+                <button key={s} className={dash.filter} onClick={() => setStatusFilter(s)} style={{
+                  fontWeight: statusFilter === s ? 700 : 500,
                   background: statusFilter === s ? (statusColors[s]?.bg ?? "#f0f0f0") : "#f4f6fb",
                   color: statusFilter === s ? (statusColors[s]?.fg ?? "#333") : "#777",
                   transition: "all 0.15s", outline: statusFilter === s ? `2px solid ${statusColors[s]?.fg ?? "#333"}22` : "none",
@@ -769,38 +591,34 @@ export default function AdminDashboard() {
             </div>
 
             {/* Table */}
-            <div style={{ overflowX: "auto", borderRadius: 10, border: "1px solid #e5e7eb" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+            <div className={dash.tableWrap}>
+              <table className={dash.table}>
                 <thead>
-                  <tr style={{ background: "linear-gradient(to right,#1a1a2e,#2d1b4e)", color: "#fff" }}>
+                  <tr style={{ background: "#23193f", color: "#fff" }}>
                     {["#","Name","Email","State","City","Arrival","Type","Pax","Status","Actions"].map(h => (
-                      <th key={h} style={{ padding: "13px 14px", textAlign: "left", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>{h}</th>
+                      <th key={h}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map((r, i) => (
-                    <tr key={r.id}
-                      style={{ background: i % 2 === 0 ? "#fff" : "#fafafa", transition: "background 0.1s" }}
-                      onMouseEnter={e => (e.currentTarget.style.background = "#f0f4ff")}
-                      onMouseLeave={e => (e.currentTarget.style.background = i % 2 === 0 ? "#fff" : "#fafafa")}
-                    >
-                      <td style={tdStyle}><span style={{ color: "#bbb", fontSize: 12 }}>{String(i+1).padStart(2,"0")}</span></td>
-                      <td style={{ ...tdStyle, fontWeight: 700, color: "#1a1a2e" }}>{r.name}</td>
-                      <td style={{ ...tdStyle, color: "#666", fontSize: 13 }}>{r.email}</td>
-                      <td style={{ ...tdStyle, fontSize: 12 }}>{r.state}</td>
-                      <td style={{ ...tdStyle, fontSize: 12 }}>{r.city}</td>
-                      <td style={tdStyle}>{r.arrival}</td>
-                      <td style={tdStyle}>
+                    <tr key={r.id}>
+                      <td data-label="#"><span style={{ color: "#bbb", fontSize: 12 }}>{String(i+1).padStart(2,"0")}</span></td>
+                      <td data-label="Name" style={{ fontWeight: 700, color: "#1a1a2e" }}>{r.name}</td>
+                      <td data-label="Email" style={{ color: "#666", fontSize: 13 }}>{r.email}</td>
+                      <td data-label="State" style={{ fontSize: 12 }}>{r.state}</td>
+                      <td data-label="City" style={{ fontSize: 12 }}>{r.city}</td>
+                      <td data-label="Arrival">{r.arrival}</td>
+                      <td data-label="Type">
                         <span style={{
                           padding: "3px 11px", borderRadius: 20, fontSize: 11, fontWeight: 700,
                           background: r.type === "Family" ? "#dbeafe" : "#f0fdf4",
                           color:      r.type === "Family" ? "#1d4ed8" : "#166534",
                         }}>{r.type}</span>
                       </td>
-                      <td style={{ ...tdStyle, textAlign: "center", fontWeight: 700 }}>{r.pax}</td>
-                      <td style={tdStyle}><StatusPill status={r.status} /></td>
-                      <td style={tdStyle}>
+                      <td data-label="People" style={{ fontWeight: 700 }}>{r.pax}</td>
+                      <td data-label="Status"><StatusPill status={r.status} /></td>
+                      <td data-label="Action">
                         {r.status !== "cancelled" && (
                           <button
                             onClick={() => cancelRegistration(r.id)}
@@ -823,7 +641,7 @@ export default function AdminDashboard() {
                     </tr>
                   ))}
                   {filtered.length === 0 && (
-                    <tr><td colSpan={10} style={{ ...tdStyle, textAlign: "center", padding: 48, color: "#bbb" }}>
+                    <tr><td colSpan={10} style={{ textAlign: "center", color: "#bbb" }}>
                       {registrations.length === 0
                         ? "No registrations yet — share the registration link to get started!"
                         : "No registrations match this filter."}
@@ -844,11 +662,8 @@ export default function AdminDashboard() {
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{
-      background: "#fff", borderRadius: 14, padding: "22px 24px",
-      boxShadow: "0 2px 12px rgba(0,0,0,0.055)", border: "1px solid #eef0f5",
-    }}>
-      <h2 style={{ margin: "0 0 20px", fontSize: 15, fontWeight: 700, color: "#1a1a2e" }}>{title}</h2>
+    <div className={dash.card}>
+      <h2 className={dash.cardTitle}>{title}</h2>
       {children}
     </div>
   );
@@ -856,16 +671,34 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 function KpiCard({ icon, value, label, color, bg }: { icon: string; value: number; label: string; color: string; bg: string }) {
   return (
-    <div style={{
-      background: "#fff", borderRadius: 12, padding: "18px 20px",
-      boxShadow: "0 2px 8px rgba(0,0,0,0.045)", border: "1px solid #eef0f5",
-      display: "flex", flexDirection: "column", gap: 10,
-    }}>
-      <div style={{ width: 36, height: 36, borderRadius: 10, background: bg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}>
-        {icon}
+    <div className={dash.kpi}>
+      <div className={dash.kpiIcon} style={{ background: bg }}>{icon}</div>
+      <div className={dash.kpiValue} style={{ color }}>{value.toLocaleString()}</div>
+      <div className={dash.kpiLabel}>{label}</div>
+    </div>
+  );
+}
+
+/** Shown while no registration limit has been decided. */
+function OpenCount({ people, registrations, confirmed, pending, cancelled }: {
+  people: number; registrations: number; confirmed: number; pending: number; cancelled: number;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
+      <div style={{
+        width: 208, height: 208, borderRadius: "50%", border: "14px solid #d1fae5", boxSizing: "border-box",
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
+      }}>
+        <span style={{ fontSize: 44, fontWeight: 900, color: "#1a1a2e", lineHeight: 1 }}>{people}</span>
+        <span style={{ fontSize: 14, color: "#666", marginTop: 6 }}>people coming</span>
+        <span style={{ fontSize: 12, color: "#aaa" }}>{registrations} registration{registrations !== 1 ? "s" : ""}</span>
       </div>
-      <div style={{ fontSize: 30, fontWeight: 900, color, lineHeight: 1 }}>{value.toLocaleString()}</div>
-      <div style={{ fontSize: 12, color: "#999", fontWeight: 500 }}>{label}</div>
+      <p style={{ margin: 0, fontSize: 12, color: "#888" }}>Registration is open. No limit is set.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 24px", width: "100%" }}>
+        <Dot color="#10b981" label={`Confirmed: ${confirmed}`} />
+        <Dot color="#3b82f6" label={`Pending: ${pending}`} />
+        <Dot color="#e5e7eb" label={`Cancelled: ${cancelled}`} textColor="#aaa" />
+      </div>
     </div>
   );
 }
@@ -913,39 +746,6 @@ function Dot({ color, label, textColor = "#555" }: { color: string; label: strin
       <span style={{ width: 11, height: 11, borderRadius: "50%", background: color, flexShrink: 0 }} />
       <span style={{ color: textColor }}>{label}</span>
     </span>
-  );
-}
-
-/** Each volunteer's pickups and drops, in date and time order. */
-function DriverSchedule({ registrations }: { registrations: RegItem[] }) {
-  const active = registrations.filter(r => r.status !== "cancelled");
-  const needRide = active.filter(r => r.needsTransport);
-  return (
-    <div style={{ marginTop: 24, borderTop: "1px solid #f0f0f0", paddingTop: 20 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: "#555", marginBottom: 4 }}>Pickup &amp; Drop Schedule</div>
-      <div style={{ fontSize: 12, color: "#888", marginBottom: 12 }}>
-        Of those who need transport: {needRide.filter(r => !r.pickupBy).length} without a pickup, {needRide.filter(r => !r.dropBy).length} without a drop.
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 12 }}>
-        {PICKUP_VOLUNTEERS.map(name => {
-          const jobs = [
-            ...active.filter(r => r.pickupBy === name).map(r => ({ kind: "Pickup", sort: `${r.arrivalIso} ${r.arrivalTime}`, when: [r.arrival, r.arrivalTime].filter(Boolean).join(", "), r })),
-            ...active.filter(r => r.dropBy === name).map(r => ({ kind: "Drop", sort: r.departureIso, when: r.departure, r })),
-          ].sort((a, b) => a.sort.localeCompare(b.sort));
-          return (
-            <div key={name} style={{ background: "#f4f6fb", border: "1px solid #e5e7eb", borderRadius: 8, padding: "12px 14px" }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: "#1a1a2e" }}>{name}</div>
-              {jobs.length === 0 && <div style={{ fontSize: 12, color: "#aaa", marginTop: 4 }}>No assignments yet</div>}
-              {jobs.map(j => (
-                <div key={j.kind + j.r.id} style={{ fontSize: 12, color: "#444", marginTop: 6 }}>
-                  <strong style={{ color: j.kind === "Pickup" ? "#1d4ed8" : "#92400e" }}>{j.kind}</strong> · {j.when} · {j.r.name} ({j.r.pax}) · {j.r.phone}
-                </div>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -1013,19 +813,19 @@ function StatusSegmentBar({ confirmed, pending, waitlisted, cancelled, total }: 
 
 function NightChart({ nights }: { nights: NightItem[] }) {
   const maxV = Math.max(...nights.map(n => n.attendees), 1);
-  const W = 68, GAP = 22, PH = 140, LH = 56;
-  const totalW = nights.length * (W + GAP) + 50;
+  const W = 58, GAP = 14, PH = 140, LH = 58;
+  const totalW = nights.length * (W + GAP) + 16;
 
   return (
-    <div style={{ overflowX: "auto" }}>
-      <svg width={totalW} height={PH + LH} aria-label="Daily attendance estimate">
+    <div>
+      <svg viewBox={`0 0 ${totalW} ${PH + LH}`} style={{ display: "block", width: "100%", maxWidth: 460, margin: "0 auto" }} aria-label="Daily attendance estimate">
         {[0,25,50,75,100].map(v => {
           const y = 10 + PH - (v / 100) * (PH - 10);
-          return <line key={v} x1={28} y1={y} x2={totalW-10} y2={y} stroke="#f0f0f0" strokeWidth={1} />;
+          return <line key={v} x1={8} y1={y} x2={totalW-8} y2={y} stroke="#f0f0f0" strokeWidth={1} />;
         })}
         {nights.map((n, i) => {
           const h = Math.max(10, (n.attendees / maxV) * (PH - 24));
-          const x = 30 + i * (W + GAP);
+          const x = 14 + i * (W + GAP);
           const y = PH - h + 4;
           return (
             <g key={n.date}>
@@ -1093,19 +893,7 @@ function ActionBtn({ icon, label, color, onClick, disabled = false }: {
   onClick?: () => void; disabled?: boolean;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        background: disabled ? "#9ca3af" : color, color: "#fff", border: "none", borderRadius: 8,
-        padding: "11px 22px", fontWeight: 600, fontSize: 13,
-        cursor: disabled ? "not-allowed" : "pointer",
-        display: "flex", alignItems: "center", gap: 8, transition: "opacity 0.15s",
-        opacity: disabled ? 0.7 : 1,
-      }}
-      onMouseEnter={e => !disabled && (e.currentTarget.style.opacity = "0.8")}
-      onMouseLeave={e => !disabled && (e.currentTarget.style.opacity = "1")}
-    >
+    <button type="button" className={dash.action} onClick={onClick} disabled={disabled} style={{ background: disabled ? "#9ca3af" : color }}>
       {icon} {label}
     </button>
   );
@@ -1121,4 +909,3 @@ const statusColors: Record<string, { bg: string; fg: string }> = {
 const statusEmoji: Record<string, string> = {
   all:"🗂", confirmed:"✅", pending:"⏳", waitlisted:"📌", cancelled:"❌",
 };
-const tdStyle: React.CSSProperties = { padding: "12px 14px", borderBottom: "1px solid #f3f4f6" };

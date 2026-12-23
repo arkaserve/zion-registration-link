@@ -4,6 +4,8 @@ import { validateRegistration, hasErrors } from "@/lib/validation";
 import { RegistrationFormData } from "@/types/registration";
 import { sendConfirmationEmail } from "@/lib/email";
 import { notifyLark, registrationLarkMessage } from "@/lib/lark";
+import { registrationLimit } from "@/lib/limit";
+import { stateCode } from "@/lib/states";
 
 // ── Rate limiting (in-memory per IP) ────────────────────────────────────────
 const rateMap = new Map<string, { count: number; resetAt: number }>();
@@ -69,7 +71,7 @@ export async function POST(req: NextRequest) {
   });
 
   // ── Capacity check ───────────────────────────────────────────────
-  const MAX_REGISTRATIONS = parseInt(process.env.MAX_REGISTRATIONS ?? "300", 10);
+  const limit = registrationLimit(); // null until a number is decided
 
   const { count: activeCount, error: countErr } = await supabase
     .from("hc2027_registrations")
@@ -82,9 +84,9 @@ export async function POST(req: NextRequest) {
   }
 
   const total = activeCount ?? 0;
-  // If at or over capacity, place on waitlist instead of rejecting
+  // With a limit set, people past it go on the waitlist instead of being turned away
   const registrationStatus: "confirmed" | "waitlisted" =
-    total >= MAX_REGISTRATIONS ? "waitlisted" : "confirmed";
+    limit !== null && total >= limit ? "waitlisted" : "confirmed";
 
   // ── Build & insert record ────────────────────────────────────────
   const record = {
@@ -94,7 +96,7 @@ export async function POST(req: NextRequest) {
     address_line1:       String(body.address_line1!).trim(),
     address_line2:       body.address_line2 ? String(body.address_line2).trim() : null,
     city:                String(body.city!).trim(),
-    state_province:      String(body.state_province!).trim(),
+    state_province:      stateCode(String(body.state_province!)),
     postal_code:         String(body.postal_code!).trim(),
     country:             "United States",
     arrival_date:        body.arrival_date,
@@ -166,7 +168,7 @@ export async function POST(req: NextRequest) {
       departureDate: record.departure_date!,
       status: registrationStatus,
       total: newTotal,
-      capacity: MAX_REGISTRATIONS,
+      capacity: limit,
     })
   );
 
@@ -174,7 +176,7 @@ export async function POST(req: NextRequest) {
   const cancelUrl = `${appUrl}/cancel?token=${inserted?.cancel_token ?? ""}`;
 
   return NextResponse.json(
-    { ok: true, status: registrationStatus, capacity: { used: newTotal, max: MAX_REGISTRATIONS }, cancelUrl },
+    { ok: true, status: registrationStatus, capacity: { used: newTotal, max: limit }, cancelUrl },
     { status: 201 }
   );
 }

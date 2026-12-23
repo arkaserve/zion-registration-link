@@ -289,7 +289,7 @@ export default function HolyConvocationPage() {
             Secure Your Place
           </h2>
           <p style={{ fontSize: 17, marginBottom: 32, opacity: 0.9 }}>
-            Space may be limited. Register early so we can plan well.
+            Register early so we can plan well.
           </p>
           <Link
             href="/holy-convocation-2027/register"

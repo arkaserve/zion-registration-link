@@ -108,13 +108,15 @@ describe("validateRegistration — dates", () => {
     expect(e.arrival_date).toBeUndefined();
   });
 
-  it("accepts arrival one day early (May 26)", () => {
-    const e = validateRegistration({
-      ...VALID_BASE,
-      arrival_date: EVENT_CONFIG.earliestArrival,
-      departure_date: "2027-05-31",
-    });
-    expect(e.arrival_date).toBeUndefined();
+  it("rejects arrival the day before the event (May 26)", () => {
+    const e = validateRegistration({ ...VALID_BASE, arrival_date: "2027-05-26" });
+    expect(e.arrival_date).toBeTruthy();
+  });
+
+  it("rejects arrival after the last day (June 1)", () => {
+    const e = validateRegistration({ ...VALID_BASE, arrival_date: "2027-06-01", departure_date: "2027-06-01" });
+    expect(e.arrival_date).toBeTruthy();
+    expect(e.departure_date).toBeUndefined();
   });
 
   it("accepts departure one day late (June 1)", () => {

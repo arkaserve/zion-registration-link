@@ -80,10 +80,10 @@ describe("RegistrationForm — validation", () => {
     });
   });
 
-  it("shows out-of-range error for arrival before May 26", async () => {
+  it("shows out-of-range error for arrival on May 26", async () => {
     render(<RegistrationForm />);
     fireEvent.change(screen.getByLabelText(/arrival date/i), {
-      target: { value: "2027-05-25" },
+      target: { value: "2027-05-26" },
     });
     fireEvent.blur(screen.getByLabelText(/arrival date/i));
     await waitFor(() => {

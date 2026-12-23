@@ -27,17 +27,17 @@ export interface RegistrationRow extends RegistrationFormData {
 
 // Date boundaries for the event (configurable)
 export const EVENT_CONFIG = {
-  theme: "Come, and let us go up to the mountain of the LORD … and he will teach us of his ways, and we will walk in his paths",
+  theme: "Come, and let us go up to the mountain of the Lord, To the house of the God of Jacob",
   themeReference: "Micah 4:2",
-  // Telugu wording: Indian Revised Version (IRV).
-  themeTelugu: "యెహోవా పర్వతానికి మనం వెళ్దాం, పదండి … ఆయన తన విధానాలను మనకు నేర్పిస్తాడు. మనం ఆయన దారుల్లో నడుచుకుందాం",
+  // Telugu wording as given by the church.
+  themeTelugu: "యాకోబు దేవుని మందిరమునకు యెహోవా పర్వతమునకు మనము వెళ్లుదము రండి",
   themeTeluguReference: "మీకా 4:2",
   name: "HOLY CONVOCATION - 2027",
   dates: "May 27–31, 2027",
   location: "Allen, Texas, USA",
   organizer: "Zion Prayer House, Dallas",
-  // Allow arrivals up to 1 day before the event and departures up to 1 day after
-  earliestArrival: "2027-05-26",
+  // Arrivals start on the first day; departures may be up to 1 day after the event
+  earliestArrival: "2027-05-27",
   latestDeparture: "2027-06-01",
   eventStart: "2027-05-27",
   eventEnd: "2027-05-31",
