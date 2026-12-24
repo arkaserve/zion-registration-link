@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { PICKUP_VOLUNTEERS } from "@/lib/volunteers";
 import { sendAlert, type Alert } from "@/lib/brotherAlerts";
-import { stateName } from "@/lib/states";
+import { tellBrothersOfCancellation, tripFor } from "@/lib/trips";
+import { promoteFromWaitlist, type Promoted } from "@/lib/waitlist";
 
 export async function PATCH(
   req: NextRequest,
@@ -18,6 +19,7 @@ export async function PATCH(
   const { id } = await params;
   const body = await req.json().catch(() => ({})) as {
     status?: string; travel_group?: string; pickup_by?: string; drop_by?: string;
+    hotel_name?: string; hotel_rooms?: number; hotel_room_numbers?: string;
   };
 
   const allowedStatuses = ["confirmed", "cancelled", "waitlisted", "pending"];
@@ -44,6 +46,19 @@ export async function PATCH(
     updatePayload[field] = name || null;
   }
 
+  for (const field of ["hotel_name", "hotel_room_numbers"] as const) {
+    const value = body[field];
+    if (value !== undefined) updatePayload[field] = String(value).trim().slice(0, 120) || null;
+  }
+
+  if (body.hotel_rooms !== undefined) {
+    const rooms = Number(body.hotel_rooms);
+    if (!Number.isInteger(rooms) || rooms < 0 || rooms > 99) {
+      return NextResponse.json({ message: "Rooms must be a number from 0 to 99." }, { status: 400 });
+    }
+    updatePayload.hotel_rooms = rooms || null;
+  }
+
   if (Object.keys(updatePayload).length === 0) {
     return NextResponse.json({ message: "No valid fields to update." }, { status: 400 });
   }
@@ -54,10 +69,11 @@ export async function PATCH(
     { auth: { persistSession: false } }
   );
 
-  // Who had the trip before, so that only real changes are emailed.
+  // What it was before, so that only real changes are emailed.
   const assigning = "pickup_by" in updatePayload || "drop_by" in updatePayload;
-  const before = assigning
-    ? (await supabase.from("hc2027_registrations").select("pickup_by, drop_by").eq("id", id).single()).data
+  const cancelling = updatePayload.status === "cancelled";
+  const before = assigning || cancelling
+    ? (await supabase.from("hc2027_registrations").select("status, pickup_by, drop_by").eq("id", id).single()).data
     : null;
 
   // select("*") so that a column not yet added cannot break status changes.
@@ -69,8 +85,11 @@ export async function PATCH(
     .single();
 
   if (error && ["PGRST204", "42703"].includes(error.code)) {
+    const migration = Object.keys(updatePayload).some((key) => key.startsWith("hotel_"))
+      ? "008_hotel_allotment.sql"
+      : "005_travel_columns.sql";
     return NextResponse.json(
-      { message: "The database is not ready for this yet. Run supabase/migrations/005_travel_columns.sql." },
+      { message: `The database is not ready for this yet. Run supabase/migrations/${migration}.` },
       { status: 409 }
     );
   }
@@ -88,23 +107,17 @@ export async function PATCH(
     if (now) alerts.push({ brother: now, leg, change: "assigned" });
   }
 
-  const results = await Promise.all(
-    alerts.map((alert) =>
-      sendAlert(alert, {
-        guest: data.full_name,
-        phone: data.phone,
-        city: [data.city, stateName(data.state_province ?? "")].filter(Boolean).join(", "),
-        people: data.attendee_count,
-        date: (alert.leg === "pickup" ? data.arrival_date : data.departure_date) ?? "",
-        time: alert.leg === "pickup" ? ((data.arrival_time ?? "") as string).slice(0, 5) : "",
-        pickupAt: data.pickup_details ?? "",
-      })
-    )
-  );
+  const results = await Promise.all(alerts.map((alert) => sendAlert(alert, tripFor(data, alert.leg))));
+  let promoted: Promoted[] = [];
+  if (cancelling && before?.status !== "cancelled") {
+    results.push(...(await tellBrothersOfCancellation(data)));
+    promoted = await promoteFromWaitlist(supabase);
+  }
 
   return NextResponse.json({
     ok: true,
     alerts: results,
+    promoted,
     id: data.id,
     status: data.status,
     travel_group: data.travel_group ?? null,

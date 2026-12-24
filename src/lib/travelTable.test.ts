@@ -4,7 +4,8 @@ import { viewRows, type TravelRow, type View } from "./travelTable";
 const row = (changes: Partial<TravelRow>): TravelRow => ({
   id: changes.name ?? "1", name: "Guest", phone: "", city: "", state: "Texas", pax: 1, status: "confirmed",
   needsTransport: true, pickupDetails: "", travelGroup: "", arrivalIso: "2027-05-27", arrivalTime: "",
-  departureIso: "2027-05-31", pickupBy: "", dropBy: "", ...changes,
+  departureIso: "2027-05-31", departureTime: "", arrivalAirport: "", arrivalFlight: "", departureAirport: "",
+  departureFlight: "", bags: 0, carSeats: 0, kids: [], pickupBy: "", dropBy: "", ...changes,
 });
 
 const rows = [

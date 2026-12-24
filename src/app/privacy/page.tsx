@@ -34,12 +34,12 @@ export default function PrivacyPage() {
           <p>When you register, we collect:</p>
           <ul>
             <li>Your full name, email address, and phone number</li>
-            <li>Your home address</li>
+            <li>Your city, state and ZIP code</li>
+            <li>Names, ages and gender of children under 15 coming with you</li>
             <li>Arrival and departure dates, number of attendees</li>
-            <li>Transportation requirements and pickup details</li>
-            <li>Optional accessibility, dietary, or other accommodation needs</li>
+            <li>If you need a ride: travel times, airport, flight numbers, bags and child car seats</li>
             <li>Optional comments</li>
-            <li>Your consent choices for email and SMS event updates</li>
+            <li>Your consent choices for email event updates</li>
           </ul>
         </Section>
 
@@ -47,7 +47,7 @@ export default function PrivacyPage() {
           <p>We use your information exclusively to:</p>
           <ul>
             <li>Plan accommodation and logistics for the event</li>
-            <li>Coordinate transportation if requested</li>
+            <li>Coordinate transportation if requested; the Brother giving your ride receives your name, phone number and travel details</li>
             <li>Send event updates <strong>only if you opted in</strong></li>
             <li>Allow the organiser team to follow up with attendees</li>
           </ul>

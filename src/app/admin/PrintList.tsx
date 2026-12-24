@@ -1,11 +1,14 @@
 // What the admin gets on paper: the registered list only, never the dashboard.
 // Hidden on screen; shown for printing (the Print button or Ctrl+P).
 import { EVENT_CONFIG } from "@/types/registration";
+import { isComing } from "@/lib/attendance";
 
 type PrintRow = {
   id: string; name: string; phone: string; city: string; state: string; type: string; pax: number;
   status: string; arrival: string; arrivalTime: string; departure: string;
   needsTransport: boolean; pickupBy: string; dropBy: string;
+  departureTime: string; arrivalAirport: string; arrivalFlight: string; departureFlight: string; kids: string[];
+  hotel: string; roomNumbers: string;
 };
 
 const CSS = `
@@ -27,24 +30,26 @@ export default function PrintList({ registrations }: { registrations: PrintRow[]
   const rows = registrations
     .filter((r) => r.status !== "cancelled")
     .sort((a, b) => a.name.localeCompare(b.name));
-  const people = rows.reduce((sum, r) => sum + r.pax, 0);
-  const transport = rows.filter((r) => r.needsTransport).length;
+  const coming = rows.filter((r) => isComing(r.status));
+  const people = coming.reduce((sum, r) => sum + r.pax, 0);
+  const transport = coming.filter((r) => r.needsTransport).length;
+  const kids = coming.reduce((sum, r) => sum + r.kids.length, 0);
 
   return (
     <div className="print-only">
       <style>{CSS}</style>
       <h1>Holy Convocation 2027: Registered List</h1>
       <p>
-        {EVENT_CONFIG.organizer} · {EVENT_CONFIG.dates} · Courtyard by Marriott Allen
+        {EVENT_CONFIG.organizer} · {EVENT_CONFIG.dates} · {EVENT_CONFIG.venue}, {EVENT_CONFIG.venueAddress}
       </p>
       <p>
-        <strong>{rows.length}</strong> registrations · <strong>{people}</strong> people ·{" "}
+        <strong>{rows.length}</strong> registrations · <strong>{people}</strong> people · <strong>{kids}</strong> kids under 15 ·{" "}
         <strong>{transport}</strong> need transport · Printed {new Date().toLocaleDateString()}
       </p>
       <table>
         <thead>
           <tr>
-            {["#", "Name", "Phone", "City / State", "Type", "People", "Arrival", "Departure", "Transport", "Pickup by", "Drop by"].map((h) => (
+            {["#", "Name", "Phone", "City / State", "Type", "People", "Arrival", "Departure", "Transport", "Pickup by", "Drop by", "Hotel"].map((h) => (
               <th key={h}>{h}</th>
             ))}
           </tr>
@@ -57,17 +62,18 @@ export default function PrintList({ registrations }: { registrations: PrintRow[]
               <td>{r.phone}</td>
               <td>{[r.city, r.state].filter(Boolean).join(", ")}</td>
               <td>{r.type}</td>
-              <td>{r.pax}</td>
-              <td>{[r.arrival, r.arrivalTime].filter(Boolean).join(", ")}</td>
-              <td>{r.departure}</td>
+              <td>{r.pax}{r.kids.length > 0 && ` (kids: ${r.kids.join(", ")})`}</td>
+              <td>{[r.arrival, r.arrivalTime, r.arrivalAirport.split(" (")[0], r.arrivalFlight].filter(Boolean).join(", ")}</td>
+              <td>{[r.departure, r.departureTime, r.departureFlight].filter(Boolean).join(", ")}</td>
               <td>{r.needsTransport ? "Yes" : "No"}</td>
               <td>{r.pickupBy}</td>
               <td>{r.dropBy}</td>
+              <td>{[r.hotel, r.roomNumbers].filter(Boolean).join(", ")}</td>
             </tr>
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={11}>No registrations yet.</td>
+              <td colSpan={12}>No registrations yet.</td>
             </tr>
           )}
         </tbody>

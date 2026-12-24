@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildNightSummary } from "./reportUtils";
+import { buildDailyAttendance } from "./reportUtils";
 import { RegistrationRow } from "@/types/registration";
 
 function makeRow(overrides: Partial<RegistrationRow>): RegistrationRow {
@@ -32,61 +32,23 @@ function makeRow(overrides: Partial<RegistrationRow>): RegistrationRow {
   };
 }
 
-describe("buildNightSummary", () => {
-  it("returns 5 night rows covering May 27–31", () => {
-    const summary = buildNightSummary([]);
-    expect(summary).toHaveLength(5);
-    expect(summary[0].date).toBe("2027-05-27");
-    expect(summary[4].date).toBe("2027-05-31");
+describe("buildDailyAttendance", () => {
+  it("covers May 27 to 31", () => {
+    const days = buildDailyAttendance([]);
+    expect(days.map((d) => d.date)).toEqual(["2027-05-27", "2027-05-28", "2027-05-29", "2027-05-30", "2027-05-31"]);
+    expect(days.every((d) => d.adults === 0 && d.kids === 0)).toBe(true);
   });
 
-  it("counts zero attendees when no registrations", () => {
-    const summary = buildNightSummary([]);
-    summary.forEach((n) => {
-      expect(n.registrations).toBe(0);
-      expect(n.attendees).toBe(0);
-    });
+  it("counts a person on the day they leave", () => {
+    const days = buildDailyAttendance([makeRow({ arrival_date: "2027-05-30", departure_date: "2027-05-31" })]);
+    expect(days.map((d) => d.adults)).toEqual([0, 0, 0, 2, 2]);
   });
 
-  it("counts a registration that spans the full event (May 27–31)", () => {
-    const row = makeRow({ arrival_date: "2027-05-27", departure_date: "2027-05-31", attendee_count: 3 });
-    const summary = buildNightSummary([row]);
-    // May 27–30 nights: present (arrived <=date, departure >date)
-    expect(summary[0].registrations).toBe(1); // night of May 27
-    expect(summary[0].attendees).toBe(3);
-    expect(summary[3].registrations).toBe(1); // night of May 30
-    // May 31 night: departure is May 31, so not present
-    expect(summary[4].registrations).toBe(0);
-  });
-
-  it("counts an early arrival (May 26) from the first event night", () => {
-    const row = makeRow({ arrival_date: "2027-05-26", departure_date: "2027-05-28", attendee_count: 1 });
-    const summary = buildNightSummary([row]);
-    expect(summary[0].registrations).toBe(1); // night of May 27
-    expect(summary[1].registrations).toBe(0); // night of May 28 — departed
-  });
-
-  it("counts a late departure (June 1) on the May 31 night", () => {
-    const row = makeRow({ arrival_date: "2027-05-31", departure_date: "2027-06-01", attendee_count: 2 });
-    const summary = buildNightSummary([row]);
-    expect(summary[4].registrations).toBe(1); // night of May 31
-    expect(summary[4].attendees).toBe(2);
-  });
-
-  it("sums multiple overlapping registrations correctly", () => {
-    const rows = [
-      makeRow({ id: "a", arrival_date: "2027-05-27", departure_date: "2027-05-29", attendee_count: 2 }),
-      makeRow({ id: "b", arrival_date: "2027-05-28", departure_date: "2027-05-31", attendee_count: 3 }),
-    ];
-    const summary = buildNightSummary(rows);
-    // Night of May 27: only row a → 2 attendees
-    expect(summary[0].registrations).toBe(1);
-    expect(summary[0].attendees).toBe(2);
-    // Night of May 28: both rows → 5 attendees
-    expect(summary[1].registrations).toBe(2);
-    expect(summary[1].attendees).toBe(5);
-    // Night of May 29: only row b → 3 attendees
-    expect(summary[2].registrations).toBe(1);
-    expect(summary[2].attendees).toBe(3);
+  it("separates children from adults", () => {
+    const [first] = buildDailyAttendance([
+      makeRow({ attendee_count: 4, kid_names: ["Asha", "Ben"] }),
+      makeRow({ id: "2", attendee_count: 1 }),
+    ]);
+    expect(first).toMatchObject({ adults: 3, kids: 2 });
   });
 });

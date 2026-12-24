@@ -11,10 +11,9 @@ const DETAILS = {
   themeTeluguReference: EVENT_CONFIG.themeTeluguReference,
   closingVerse: "Behold, how good and how pleasant it is for brethren to dwell together in unity!",
   closingReference: "Psalm 133:1",
-  venue: "Courtyard by Marriott Allen",
-  address: "Allen, Texas, USA",
-  morning: "",
-  evening: "",
+  venue: EVENT_CONFIG.venue,
+  address: EVENT_CONFIG.venueAddress,
+  schedule: "27th May 3 PM CST – 31st May 12 PM CST",
   contact: "contact@zionprayerhouse.org",
 };
 
@@ -56,43 +55,10 @@ export default function InvitationGate({ children }: { children: React.ReactNode
                 <p className={`${styles.venue} ${styles.serif}`}>{DETAILS.venue}</p>
                 <p className={styles.address}>{DETAILS.address}</p>
 
-                <div className={styles.columns}>
-                  <div>
-                    <p className={styles.heading}>DATE</p>
-                    <p className={styles.strong}>
-                      27th – 31st May 2027
-                      <br />
-                      Thursday to Monday
-                    </p>
-                  </div>
-                  <div>
-                    <p className={styles.heading}>TIMING</p>
-                    {DETAILS.morning || DETAILS.evening ? (
-                      <p className={styles.strong}>
-                        Morning – {DETAILS.morning || TBA}
-                        <br />
-                        Evening – {DETAILS.evening || TBA}
-                      </p>
-                    ) : (
-                      <p className={styles.strong}>
-                        Morning &amp; Evening
-                        <br />
-                        Meetings
-                      </p>
-                    )}
-                  </div>
+                <div className={styles.schedule}>
+                  <p className={styles.heading}>DATE &amp; TIME</p>
+                  <p className={styles.strong}>{DETAILS.schedule}</p>
                 </div>
-
-                <p className={`${styles.message} ${styles.full}`}>
-                  Other meetings will be held as the Lord leads. Please inform us in advance of your arrival by
-                  registering, and bring your Bible. Airport and hotel pickup is available on request, and
-                  accommodation details will be announced. We request that nobody may miss the message. Please
-                  make a special effort to be with us in the Lord’s House for the full period, 27th to 31st May 2027.
-                </p>
-                <p className={`${styles.message} ${styles.short}`}>
-                  Please register in advance and bring your Bible. Pickup is available on request. Do join us
-                  for all five days.
-                </p>
 
                 <p className={styles.sign}>
                   In His Grace,

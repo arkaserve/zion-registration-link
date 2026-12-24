@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { PICKUP_VOLUNTEERS } from "@/lib/volunteers";
 import { downloadCsv } from "@/lib/csv";
+import { isComing } from "@/lib/attendance";
 import type { AlertNote } from "@/lib/alertNote";
 import { viewRows, type Show, type Sort, type SortKey, type TravelRow } from "@/lib/travelTable";
 import { EVENT_CONFIG } from "@/types/registration";
@@ -36,6 +37,10 @@ const outsideEvent = (iso: string) =>
 
 const peopleIn = (rows: TravelRow[]) => rows.reduce((sum, r) => sum + r.pax, 0);
 
+/** "DFW (Dallas/Fort Worth)" -> "DFW" */
+const airportCode = (airport: string) => airport.split(" (")[0];
+const counted = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
+
 export default function TravelBoard(props: Props) {
   const { registrations, ready, savingId, error, note } = props;
   const [search, setSearch] = useState("");
@@ -43,7 +48,7 @@ export default function TravelBoard(props: Props) {
   const [includeAll, setIncludeAll] = useState(false);
   const [sort, setSort] = useState<Sort>({ key: "arrival", ascending: true });
 
-  const active = registrations.filter((r) => r.status !== "cancelled");
+  const active = registrations.filter((r) => isComing(r.status));
   const needRide = active.filter((r) => r.needsTransport);
   const rows = viewRows(registrations, { search, show, includeAll, sort });
 
@@ -81,7 +86,7 @@ export default function TravelBoard(props: Props) {
     );
   }
 
-  function dateCell(iso: string, time = "") {
+  function dateCell(iso: string, time = "", extra = "") {
     const outside = outsideEvent(iso);
     return (
       <td
@@ -90,18 +95,22 @@ export default function TravelBoard(props: Props) {
       >
         {outside && "⚠ "}
         {dayLabel(iso)}
-        {time && <small>{timeLabel(time)}</small>}
+        {(time || extra) && <small>{[timeLabel(time), extra].filter(Boolean).join(" \u00b7 ")}</small>}
       </td>
     );
   }
 
   function download() {
     downloadCsv(`hc2027-transportation-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ["Name", "Phone", "City", "State", "People", "Arrival date", "Arrival time", "Pickup at", "Pickup by",
-        "Departure date", "Drop by", "Travel group", "Asked for ride"],
+      ["Name", "Phone", "City", "State", "People", "Kids under 15", "Kids (name, age, gender)", "Bags", "Car seats",
+        "Arrival date", "Arrival time", "Arrival airport", "Arrival flight", "Pickup notes", "Pickup by",
+        "Departure date", "Departure time", "Departure airport", "Departure flight", "Drop by",
+        "Travel group", "Asked for ride"],
       ...rows.map((r) => [
-        r.name, r.phone, r.city, r.state, r.pax, r.arrivalIso, timeLabel(r.arrivalTime), r.pickupDetails, r.pickupBy,
-        r.departureIso, r.dropBy, r.travelGroup, r.needsTransport ? "Yes" : "No",
+        r.name, r.phone, r.city, r.state, r.pax, r.kids.length, r.kids.join("; "), r.bags, r.carSeats,
+        r.arrivalIso, timeLabel(r.arrivalTime), r.arrivalAirport, r.arrivalFlight, r.pickupDetails, r.pickupBy,
+        r.departureIso, timeLabel(r.departureTime), r.departureAirport, r.departureFlight, r.dropBy,
+        r.travelGroup, r.needsTransport ? "Yes" : "No",
       ]),
     ]);
   }
@@ -165,6 +174,7 @@ export default function TravelBoard(props: Props) {
         </button>
       </div>
 
+      <p className={styles.swipe}>Swipe the table sideways to see more columns →</p>
       <div className={styles.sheet}>
         <table className={styles.table}>
           <thead>
@@ -175,7 +185,7 @@ export default function TravelBoard(props: Props) {
               {heading("City", "city")}
               {heading("People", "pax")}
               {heading("Arrives", "arrival")}
-              <th>Pickup at</th>
+              <th>Airport</th>
               {heading("Pickup by", "pickupBy", styles.brotherCol)}
               {heading("Leaves", "departure")}
               {heading("Drop by", "dropBy", styles.brotherCol)}
@@ -192,11 +202,25 @@ export default function TravelBoard(props: Props) {
                 </th>
                 <td><a href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}>{r.phone}</a></td>
                 <td>{[r.city, r.state].filter(Boolean).join(", ")}</td>
-                <td className={styles.center}>{r.pax}</td>
-                {dateCell(r.arrivalIso, r.arrivalTime)}
-                <td>{r.pickupDetails}</td>
+                <td className={styles.center} title={r.kids.join(", ") || undefined}>
+                  {r.pax}
+                  {[counted(r.kids.length, "kid"), counted(r.bags, "bag"), counted(r.carSeats, "car seat")]
+                    .filter(Boolean)
+                    .map((line) => <small key={line}>{line}</small>)}
+                </td>
+                {dateCell(r.arrivalIso, r.arrivalTime, r.arrivalFlight)}
+                <td className={styles.place} title={r.pickupDetails || undefined}>
+                  {airportCode(r.arrivalAirport)}
+                  {r.pickupDetails && <small>{r.pickupDetails}</small>}
+                </td>
                 {brotherCell(r, "pickupBy")}
-                {dateCell(r.departureIso)}
+                {dateCell(
+                  r.departureIso,
+                  r.departureTime,
+                  [r.departureFlight, r.departureAirport !== r.arrivalAirport && airportCode(r.departureAirport)]
+                    .filter(Boolean)
+                    .join(" \u00b7 "),
+                )}
                 {brotherCell(r, "dropBy")}
                 <td>
                   <input

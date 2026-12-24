@@ -1,5 +1,9 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
+import Image from "next/image";
+import HotelBoard, { type HotelChange } from "./HotelBoard";
+import { NO_HOTEL, roomsToRelease } from "@/lib/hotelTable";
+import { isComing } from "@/lib/attendance";
 import TravelBoard from "./TravelBoard";
 import { downloadCsv } from "@/lib/csv";
 import { alertNote, type AlertNote } from "@/lib/alertNote";
@@ -10,22 +14,26 @@ import login from "./login.module.css";
 import { EVENT_CONFIG } from "@/types/registration";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
-type NightItem    = { date: string; day: string; attendees: number };
+type DayItem      = { date: string; day: string; adults: number; kids: number };
 type StateItem    = { state: string; count: number };
-type RegItem      = { id: string; name: string; email: string; state: string; city: string; arrival: string; type: string; pax: number; status: string; needsTransport: boolean; travelGroup: string; phone: string; arrivalTime: string; departure: string; arrivalIso: string; departureIso: string; pickupDetails: string; pickupBy: string; dropBy: string };
+type RegItem      = { id: string; name: string; email: string; state: string; city: string; arrival: string; type: string; pax: number; status: string; needsTransport: boolean; travelGroup: string; phone: string; arrivalTime: string; departure: string; arrivalIso: string; departureIso: string; departureTime: string; arrivalAirport: string; arrivalFlight: string;
+  departureAirport: string; departureFlight: string; bags: number; carSeats: number; kids: string[];
+  pickupDetails: string; pickupBy: string; dropBy: string; hotel: string; rooms: number; roomNumbers: string };
 
 type Stats = {
-  total: number; confirmed: number; pending: number; waitlisted: number; cancelled: number;
+  total: number; active: number; confirmed: number; pending: number; waitlisted: number; cancelled: number;
   totalAttendees: number; singleReg: number; familyReg: number; transportNeeded: number; emailConsent: number;
 };
 
 type DashData = {
   stats: Stats;
   capacity: { used: number; max: number | null }; // null: no limit
-  nights: NightItem[];
+  days: DayItem[];
   states: StateItem[];
   registrations: RegItem[];
   assignmentsReady: boolean; // false until the database columns exist
+  detailsReady: boolean;     // the same for ride details and children
+  hotelsReady: boolean;      // and for hotel allotment
 };
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -37,11 +45,22 @@ function isoToLabel(iso: string) {
   return { date: `${MONTHS[d.getMonth()]} ${d.getDate()}`, day: DAYS[d.getDay()] };
 }
 
+/** "Asha (6 yrs, Girl)". Earlier registrations may have the name only. */
+function describeKids(r: Record<string, unknown>): string[] {
+  const ages = (r.kid_ages as number[]) || [];
+  const genders = (r.kid_genders as string[]) || [];
+  return ((r.kid_names as string[]) || []).map((name, i) => {
+    const age = ages[i] === undefined ? "" : ages[i] === 0 ? "under 1 yr" : `${ages[i]} ${ages[i] === 1 ? "yr" : "yrs"}`;
+    const details = [age, genders[i]].filter(Boolean).join(", ");
+    return details ? `${name} (${details})` : name;
+  });
+}
+
 function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string, unknown>[]): DashData {
   const byStatus = summary.by_status as Record<string, number>;
   const cap      = summary.capacity   as { used: number; max: number | null };
-  const nights   = (summary.night_summary as Array<{ date: string; attendees: number }>).map(n => ({
-    attendees: n.attendees, ...isoToLabel(n.date),
+  const days     = (summary.daily_attendance as Array<{ date: string; adults: number; kids: number }>).map(d => ({
+    adults: d.adults, kids: d.kids, ...isoToLabel(d.date),
   }));
 
   // Rows without a saved type fall back to the head count.
@@ -49,11 +68,13 @@ function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string,
     r.registration_type === "single" ? "Single"
     : r.registration_type === "family" ? "Family"
     : (r.attendee_count as number) === 1 ? "Single" : "Family";
-  const singleReg = rawRegs.filter(r => typeOf(r) === "Single").length;
-  const familyReg = rawRegs.filter(r => typeOf(r) === "Family").length;
+  // Waitlisted and cancelled people are left out of the breakdowns.
+  const active = rawRegs.filter(r => isComing(r.status as string));
+  const singleReg = active.filter(r => typeOf(r) === "Single").length;
+  const familyReg = active.filter(r => typeOf(r) === "Family").length;
 
   const stateMap = new Map<string, number>();
-  for (const r of rawRegs) {
+  for (const r of active) {
     const s = stateName((r.state_province as string) || "") || "Unknown";
     stateMap.set(s, (stateMap.get(s) ?? 0) + 1);
   }
@@ -79,18 +100,32 @@ function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string,
     arrivalIso:    (r.arrival_date as string) || "",
     departureIso:  (r.departure_date as string) || "",
     pickupDetails: (r.pickup_details as string) || "",
+    departureTime:    ((r.departure_time as string) || "").slice(0, 5),
+    arrivalAirport:   (r.arrival_airport as string) || "",
+    arrivalFlight:    (r.arrival_flight as string) || "",
+    departureAirport: (r.departure_airport as string) || "",
+    departureFlight:  (r.departure_flight as string) || "",
+    bags:             (r.bags as number) || 0,
+    carSeats:         (r.car_seats as number) || 0,
+    kids:             describeKids(r),
     pickupBy:      (r.pickup_by as string) || "",
     dropBy:        (r.drop_by as string) || "",
+    hotel:         (r.hotel_name as string) || "",
+    rooms:         (r.hotel_rooms as number) || 0,
+    roomNumbers:   (r.hotel_room_numbers as string) || "",
   }));
 
   return {
     capacity: cap,
-    nights,
+    days,
     states,
     registrations,
     assignmentsReady: rawRegs.length === 0 || "pickup_by" in rawRegs[0],
+    detailsReady: rawRegs.length === 0 || ("kid_names" in rawRegs[0] && "kid_ages" in rawRegs[0]),
+    hotelsReady: rawRegs.length === 0 || "hotel_name" in rawRegs[0],
     stats: {
       total:          byStatus.pending + byStatus.confirmed + byStatus.waitlisted + byStatus.cancelled,
+      active:         active.length,
       confirmed:      byStatus.confirmed,
       pending:        byStatus.pending,
       waitlisted:     byStatus.waitlisted,
@@ -104,7 +139,16 @@ function buildDashData(summary: Record<string, unknown>, rawRegs: Record<string,
   };
 }
 
-type Tab = "overview" | "registrations" | "travel";
+type Tab = "overview" | "registrations" | "travel" | "hotels";
+
+const TAB_LABELS: Record<Tab, string> = {
+  overview: "📊 Overview",
+  registrations: "📋 All Registrations",
+  travel: "🚐 Transportation",
+  hotels: "🏨 Hotels",
+};
+
+const LOGO = "https://www.zionprayerhouse.org/wp-content/uploads/2024/04/Zion-centered.png";
 
 // ── Main component ─────────────────────────────────────────────────────────────
 export default function AdminDashboard() {
@@ -120,11 +164,11 @@ export default function AdminDashboard() {
   const [fetchErr,     setFetchErr]     = useState("");
   const [lastRefresh,  setLastRefresh]  = useState<string>("");
   const [cancelling,   setCancelling]   = useState<string | null>(null); // id being cancelled
-  const [confirmingAll, setConfirmingAll] = useState(false);
   const [travelEdits,  setTravelEdits]   = useState<Record<string, string>>({}); // id -> travel_group text
   const [savingTravel, setSavingTravel]  = useState<string | null>(null);         // id being saved
   const [assignErr,    setAssignErr]     = useState("");
   const [assignNote,   setAssignNote]    = useState<AlertNote | null>(null);
+  const [hotelErr,     setHotelErr]      = useState("");
 
   // Restore token from sessionStorage
   useEffect(() => {
@@ -184,8 +228,19 @@ export default function AdminDashboard() {
 
   // ── Admin cancel handler ────────────────────────────────────────────────────
   async function cancelRegistration(id: string) {
-    if (!token) return;
-    if (!window.confirm("Cancel this registration? This cannot be undone.")) return;
+    const r = data?.registrations.find(x => x.id === id);
+    if (!token || !r) return;
+
+    const warnings: string[] = [];
+    if (r.hotel && r.hotel !== NO_HOTEL) {
+      const rooms = r.rooms ? `${r.rooms} ${r.rooms === 1 ? "room" : "rooms"} at ` : "";
+      const numbers = r.roomNumbers ? ` (${r.roomNumbers})` : "";
+      warnings.push(`Hotel: ${rooms}${r.hotel}${numbers}. Please release it with the hotel. It will be listed on the Hotels tab.`);
+    }
+    const brothers = [r.pickupBy && `${r.pickupBy} (pickup)`, r.dropBy && `${r.dropBy} (drop)`].filter(Boolean);
+    if (brothers.length) warnings.push(`Ride: ${brothers.join(", ")} will be emailed, if email is set up.`);
+
+    if (!window.confirm([`Cancel the registration of ${r.name}? This cannot be undone.`, ...warnings].join("\n\n"))) return;
     setCancelling(id);
     try {
       const res = await fetch(`/api/admin/registrations/${id}`, {
@@ -194,16 +249,12 @@ export default function AdminDashboard() {
         body: JSON.stringify({ status: "cancelled" }),
       });
       if (res.ok) {
-        // Optimistically update local data
-        setData(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            registrations: prev.registrations.map(r =>
-              r.id === id ? { ...r, status: "cancelled" } : r
-            ),
-          };
-        });
+        const saved = await res.json().catch(() => ({}));
+        const moved = ((saved.promoted ?? []) as { name: string; emailed: boolean }[]).map(p =>
+          `${p.name} moved up from the waitlist and is now confirmed.${p.emailed ? " They have been emailed." : " Please tell them."}`);
+        const messages = [alertNote(saved.alerts)?.text, ...moved].filter(Boolean);
+        if (messages.length) alert(messages.join("\n\n"));
+        await fetchData(token); // the totals change too
       } else {
         alert("Failed to cancel. Please try again.");
       }
@@ -217,51 +268,13 @@ export default function AdminDashboard() {
   // ── Export CSV ──────────────────────────────────────────────────────────────
   function handleExportCSV() {
     if (!data) return;
-    const header = ["#", "Name", "Email", "Phone", "State", "City", "Arrival", "Arrival Time", "Departure", "Type", "Pax", "Status", "Transport", "Pickup Details", "Pickup By", "Drop By", "Travel Group"];
+    const header = ["#", "Name", "Email", "Phone", "State", "City", "Arrival", "Arrival Time", "Departure", "Type", "Pax", "Status", "Transport", "Pickup Details", "Pickup By", "Drop By", "Travel Group", "Departure Time", "Arrival Airport", "Arrival Flight", "Departure Airport", "Departure Flight", "Bags", "Car Seats", "Kids Under 15", "Kids (name, age, gender)", "Hotel", "Rooms", "Room Numbers"];
     const rows = data.registrations.map((r, i) => [
       i + 1, r.name, r.email, r.phone, r.state, r.city, r.arrival, r.arrivalTime, r.departure, r.type, r.pax, r.status,
       r.needsTransport ? "Yes" : "No", r.pickupDetails, r.pickupBy, r.dropBy, r.travelGroup,
+      r.departureTime, r.arrivalAirport, r.arrivalFlight, r.departureAirport, r.departureFlight, r.bags, r.carSeats, r.kids.length, r.kids.join("; "), r.hotel, r.rooms || "", r.roomNumbers,
     ]);
     downloadCsv(`hc2027-registrations-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...rows]);
-  }
-
-  // ── Confirm All Pending ─────────────────────────────────────────────────────
-  async function handleConfirmAllPending() {
-    if (!data || !token) return;
-    const pending = data.registrations.filter(r => r.status === "pending");
-    if (pending.length === 0) { alert("No pending registrations to confirm."); return; }
-    if (!window.confirm(`Confirm all ${pending.length} pending registration(s)? This will mark them as Confirmed.`)) return;
-    setConfirmingAll(true);
-    try {
-      const results = await Promise.all(
-        pending.map(r =>
-          fetch(`/api/admin/registrations/${r.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ status: "confirmed" }),
-          })
-        )
-      );
-      const allOk = results.every(r => r.ok);
-      if (allOk) {
-        setData(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            registrations: prev.registrations.map(r =>
-              r.status === "pending" ? { ...r, status: "confirmed" } : r
-            ),
-          };
-        });
-        alert(`${pending.length} registration(s) confirmed successfully.`);
-      } else {
-        alert("Some registrations could not be confirmed. Please refresh and try again.");
-      }
-    } catch {
-      alert("Network error. Please try again.");
-    } finally {
-      setConfirmingAll(false);
-    }
   }
 
   // ── Pickup / drop assignment (saves as soon as a name is chosen) ─────────────
@@ -291,6 +304,32 @@ export default function AdminDashboard() {
       setAssignErr("Network error. The assignment was not saved.");
     } finally {
       setSavingTravel(null);
+    }
+  }
+
+  // ── Hotel allotment save ────────────────────────────────────────────────────
+  async function saveHotel(id: string, change: HotelChange) {
+    if (!token) return false;
+    setHotelErr("");
+    try {
+      const res = await fetch(`/api/admin/registrations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ hotel_name: change.hotel, hotel_rooms: change.rooms, hotel_room_numbers: change.roomNumbers }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setHotelErr(body?.message || "Could not save the hotel. Please try again.");
+        return false;
+      }
+      setData(prev => prev && {
+        ...prev,
+        registrations: prev.registrations.map(r => (r.id === id ? { ...r, ...change } : r)),
+      });
+      return true;
+    } catch {
+      setHotelErr("Network error. The hotel was not saved.");
+      return false;
     }
   }
 
@@ -437,8 +476,12 @@ export default function AdminDashboard() {
 
   if (!data) return null;
 
-  const { stats, capacity, nights, states, registrations } = data;
+  const { stats, capacity, days, states, registrations } = data;
   const limit     = capacity.max;
+  const coming    = registrations.filter(r => isComing(r.status));
+  const kidCount  = coming.reduce((sum, r) => sum + r.kids.length, 0);
+  const adultCount = coming.reduce((sum, r) => sum + r.pax, 0) - kidCount;
+  const toRelease = roomsToRelease(registrations).length;
   const pct       = limit ? Math.round((capacity.used / limit) * 100) : 0;
   const filtered  = statusFilter === "all" ? registrations : registrations.filter(r => r.status === statusFilter);
 
@@ -450,11 +493,24 @@ export default function AdminDashboard() {
       {/* ── Header ─────────────────────────────────────────────── */}
       <header className={dash.header}>
         <div className={dash.brand}>
-          <div className={dash.logo}>🏛️</div>
-          <div>
-            <div className={dash.heading}>HC 2027 — Organiser Dashboard</div>
-            <div className={dash.subheading}>Zion Prayer House, Dallas · HOLY CONVOCATION 2027</div>
+          <div className={dash.church}>
+            <div className={dash.logo}>
+              <Image src={LOGO} alt="Zion Prayer House" width={224} height={60} priority />
+            </div>
+            <div className={dash.churchName}>
+              Zion Prayer House
+              <br />
+              Dallas
+            </div>
           </div>
+          <div className={dash.titles}>
+            <div className={dash.heading}>Holy Convocation 2027</div>
+            <div className={dash.subheading}>Organiser Dashboard</div>
+          </div>
+        </div>
+        <div className={dash.verse}>
+          <p>“{EVENT_CONFIG.theme}” <cite>{EVENT_CONFIG.themeReference}</cite></p>
+          <p lang="te">“{EVENT_CONFIG.themeTelugu}” <cite>{EVENT_CONFIG.themeTeluguReference}</cite></p>
         </div>
         <button type="button" className={dash.signOut} onClick={() => { sessionStorage.removeItem("hc2027_admin_token"); setToken(null); setData(null); }}>
           Sign out
@@ -470,9 +526,10 @@ export default function AdminDashboard() {
       {/* ── Tab nav ────────────────────────────────────────────── */}
       <nav className={dash.tabs}>
         <div className={dash.tabList}>
-          {(["overview", "registrations", "travel"] as Tab[]).map(t => (
+          {(Object.keys(TAB_LABELS) as Tab[]).map(t => (
             <button key={t} type="button" className={dash.tab} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>
-              {t === "overview" ? "📊 Overview" : t === "registrations" ? "📋 All Registrations" : "🚐 Transportation"}
+              {TAB_LABELS[t]}
+              {t === "hotels" && toRelease > 0 && ` (${toRelease} to release)`}
             </button>
           ))}
         </div>
@@ -480,20 +537,16 @@ export default function AdminDashboard() {
       </nav>
 
       <main className={dash.main}>
+        {!data.detailsReady && (
+          <div role="alert" style={{ background: "#fef3c7", color: "#92400e", padding: "12px 16px", borderRadius: 10, fontSize: 13, marginBottom: 16 }}>
+            Ride details and children&apos;s names are not being saved in their own columns yet. Run{" "}
+            <strong>007_ride_details_and_children.sql</strong> and <strong>009_children_age_gender.sql</strong> from{" "}
+            supabase/migrations in the Supabase SQL Editor.
+          </div>
+        )}
 
         {tab === "overview" && (
           <>
-            {/* ── KPI cards ───────────────────────────────────── */}
-            <div className={dash.kpis}>
-              <KpiCard icon="📋" value={stats.total}            label="Registrations"    color="#6366f1" bg="#eef2ff" />
-              <KpiCard icon="✅" value={stats.confirmed}        label="Confirmed"         color="#10b981" bg="#ecfdf5" />
-              {limit !== null && (
-                <KpiCard icon="🎟️" value={limit - capacity.used} label="Spots Left" color="#059669" bg="#d1fae5" />
-              )}
-              <KpiCard icon="🧑‍🤝‍🧑" value={stats.totalAttendees} label="Total Attendees"   color="#8b5cf6" bg="#f5f3ff" />
-              <KpiCard icon="🚐" value={stats.transportNeeded}  label="Need Transport"    color="#0891b2" bg="#ecfeff" />
-            </div>
-
             {/* ── Row 2: Capacity ring + Type breakdown ───────── */}
             <div className={dash.summaryRow}>
               <Card title={limit === null ? "Registered So Far" : "Capacity"}>
@@ -511,7 +564,7 @@ export default function AdminDashboard() {
                 )}
               </Card>
               <Card title="Registration Breakdown">
-                <RegTypeBars single={stats.singleReg} family={stats.familyReg} total={stats.total} />
+                <RegTypeBars single={stats.singleReg} family={stats.familyReg} total={stats.active} />
                 <div style={{ margin: "24px 0 0", borderTop: "1px solid #f0f0f0", paddingTop: 20 }}>
                   <StatusSegmentBar
                     confirmed={stats.confirmed} pending={stats.pending}
@@ -524,11 +577,11 @@ export default function AdminDashboard() {
 
             {/* ── Row 3: Night demand + Countries ─────────────── */}
             <div className={dash.chartRow}>
-              <Card title="Daily Attendance Estimate">
-                <NightChart nights={nights} />
+              <Card title="Adults and Kids by Day">
+                <AttendanceChart days={days} adults={adultCount} kids={kidCount} />
               </Card>
               <Card title="Registrations by State">
-                <StateList states={states} total={stats.total} />
+                <StateList states={states} total={stats.active} />
               </Card>
             </div>
 
@@ -538,21 +591,13 @@ export default function AdminDashboard() {
                 <ActionBtn icon="📧" label="Send Reminder Emails" color="#6366f1" onClick={() => alert("Email reminders — coming soon! Configure RESEND_API_KEY to enable.")} />
                 <ActionBtn icon="📥" label="Export CSV"           color="#059669" onClick={handleExportCSV} />
                 <ActionBtn icon="🖨️" label="Print Registered List"         color="#0891b2" onClick={() => window.print()} />
-                <ActionBtn
-                  icon={confirmingAll ? "⏳" : "✅"}
-                  label={confirmingAll ? "Confirming…" : "Confirm All Pending"}
-                  color="#10b981"
-                  onClick={handleConfirmAllPending}
-                  disabled={confirmingAll || (data?.stats.pending ?? 0) === 0}
-                />
               </div>
-              {(data?.stats.pending ?? 0) === 0 && (
-                <p style={{ margin: "12px 0 0", fontSize: 12, color: "#aaa" }}>
-                  ✓ No pending registrations — all registrations are already confirmed or processed.
-                </p>
-              )}
             </Card>
           </>
+        )}
+
+        {tab === "hotels" && (
+          <HotelBoard registrations={registrations} ready={data.hotelsReady} error={hotelErr} onSave={saveHotel} />
         )}
 
         {tab === "travel" && (
@@ -595,7 +640,7 @@ export default function AdminDashboard() {
               <table className={dash.table}>
                 <thead>
                   <tr style={{ background: "#23193f", color: "#fff" }}>
-                    {["#","Name","Email","State","City","Arrival","Type","Pax","Status","Actions"].map(h => (
+                    {["#","Name","Email","State","City","Arrival","Type","Pax","Kids","Status","Actions"].map(h => (
                       <th key={h}>{h}</th>
                     ))}
                   </tr>
@@ -617,6 +662,9 @@ export default function AdminDashboard() {
                         }}>{r.type}</span>
                       </td>
                       <td data-label="People" style={{ fontWeight: 700 }}>{r.pax}</td>
+                      <td data-label="Kids" style={{ fontSize: 12 }}>
+                        {r.kids.length ? `${r.kids.length}: ${r.kids.join("; ")}` : "–"}
+                      </td>
                       <td data-label="Status"><StatusPill status={r.status} /></td>
                       <td data-label="Action">
                         {r.status !== "cancelled" && (
@@ -641,7 +689,7 @@ export default function AdminDashboard() {
                     </tr>
                   ))}
                   {filtered.length === 0 && (
-                    <tr><td colSpan={10} style={{ textAlign: "center", color: "#bbb" }}>
+                    <tr><td colSpan={11} style={{ textAlign: "center", color: "#bbb" }}>
                       {registrations.length === 0
                         ? "No registrations yet — share the registration link to get started!"
                         : "No registrations match this filter."}
@@ -665,16 +713,6 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
     <div className={dash.card}>
       <h2 className={dash.cardTitle}>{title}</h2>
       {children}
-    </div>
-  );
-}
-
-function KpiCard({ icon, value, label, color, bg }: { icon: string; value: number; label: string; color: string; bg: string }) {
-  return (
-    <div className={dash.kpi}>
-      <div className={dash.kpiIcon} style={{ background: bg }}>{icon}</div>
-      <div className={dash.kpiValue} style={{ color }}>{value.toLocaleString()}</div>
-      <div className={dash.kpiLabel}>{label}</div>
     </div>
   );
 }
@@ -714,12 +752,6 @@ function CapacityRing({ used, max, pct, confirmed, pending, waitlisted, cancelle
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16 }}>
       <svg width={208} height={208} role="img" aria-label={`${pct}% capacity used`}>
         <circle cx={cx} cy={cx} r={r} fill="none" stroke="#f3f4f6" strokeWidth={24} />
-        <circle cx={cx} cy={cx} r={r} fill="none" stroke="#e5e7eb" strokeWidth={24}
-          strokeDasharray={`${seg(cancelled)} ${circ}`} strokeDashoffset={off(0)}
-          transform={`rotate(-90 ${cx} ${cx})`} strokeLinecap="butt" />
-        <circle cx={cx} cy={cx} r={r} fill="none" stroke="#f59e0b" strokeWidth={24}
-          strokeDasharray={`${seg(waitlisted)} ${circ}`} strokeDashoffset={off(confirmed+pending+waitlisted)}
-          transform={`rotate(-90 ${cx} ${cx})`} strokeLinecap="butt" />
         <circle cx={cx} cy={cx} r={r} fill="none" stroke="#3b82f6" strokeWidth={24}
           strokeDasharray={`${seg(pending)} ${circ}`} strokeDashoffset={off(confirmed+pending)}
           transform={`rotate(-90 ${cx} ${cx})`} strokeLinecap="butt" />
@@ -728,7 +760,7 @@ function CapacityRing({ used, max, pct, confirmed, pending, waitlisted, cancelle
           transform={`rotate(-90 ${cx} ${cx})`} strokeLinecap="butt" />
         <text x={cx} y={cx-16} textAnchor="middle" fontSize={34} fontWeight={900} fill="#1a1a2e">{pct}%</text>
         <text x={cx} y={cx+12} textAnchor="middle" fontSize={14} fill="#666">{used} of {max}</text>
-        <text x={cx} y={cx+32} textAnchor="middle" fontSize={11} fill="#aaa">spots filled</text>
+        <text x={cx} y={cx+32} textAnchor="middle" fontSize={11} fill="#aaa">{used < max ? `${max - used} places left` : "full"}</text>
       </svg>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 24px", width: "100%" }}>
         <Dot color="#10b981" label={`Confirmed: ${confirmed}`} />
@@ -811,44 +843,50 @@ function StatusSegmentBar({ confirmed, pending, waitlisted, cancelled, total }: 
   );
 }
 
-function NightChart({ nights }: { nights: NightItem[] }) {
-  const maxV = Math.max(...nights.map(n => n.attendees), 1);
-  const W = 58, GAP = 14, PH = 140, LH = 58;
-  const totalW = nights.length * (W + GAP) + 16;
+const ADULTS = "#ce0f3d";
+const KIDS = "#2a78d6";
+
+/** Two bars a day, adults and children under 15, on one shared scale. */
+function AttendanceChart({ days, adults, kids }: { days: DayItem[]; adults: number; kids: number }) {
+  const max = Math.max(...days.flatMap(d => [d.adults, d.kids]), 1);
+  const BAR = 26, GAP = 2, GROUP = 78, TOP = 22, PLOT = 140, FOOT = 44;
+  const base = TOP + PLOT;
+  const width = days.length * GROUP + 16;
+
+  // Rounded at the data end, square where it meets the baseline.
+  const bar = (x: number, h: number) => {
+    const r = Math.min(4, h);
+    return `M${x} ${base}v${-(h - r)}q0 ${-r} ${r} ${-r}h${BAR - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`;
+  };
 
   return (
     <div>
-      <svg viewBox={`0 0 ${totalW} ${PH + LH}`} style={{ display: "block", width: "100%", maxWidth: 460, margin: "0 auto" }} aria-label="Daily attendance estimate">
-        {[0,25,50,75,100].map(v => {
-          const y = 10 + PH - (v / 100) * (PH - 10);
-          return <line key={v} x1={8} y1={y} x2={totalW-8} y2={y} stroke="#f0f0f0" strokeWidth={1} />;
-        })}
-        {nights.map((n, i) => {
-          const h = Math.max(10, (n.attendees / maxV) * (PH - 24));
-          const x = 14 + i * (W + GAP);
-          const y = PH - h + 4;
+      <svg viewBox={`0 0 ${width} ${base + FOOT}`} style={{ display: "block", width: "100%", maxWidth: 520, margin: "0 auto" }}
+        role="img" aria-label={days.map(d => `${d.date}: ${d.adults} adults, ${d.kids} kids`).join("; ")}>
+        <line x1={8} y1={base} x2={width - 8} y2={base} stroke="#d9dce5" />
+        {days.map((d, i) => {
+          const left = 8 + i * GROUP + (GROUP - 2 * BAR - GAP) / 2;
           return (
-            <g key={n.date}>
-              <defs>
-                <linearGradient id="eventGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#CE0F3D" />
-                  <stop offset="100%" stopColor="#9b0d2d" />
-                </linearGradient>
-              </defs>
-              <rect x={x+3} y={y+5} width={W} height={h} fill="rgba(0,0,0,0.07)" rx={8} />
-              <rect x={x} y={y} width={W} height={h} fill="url(#eventGrad)" rx={8}>
-                <title>{n.date}: {n.attendees} attendees</title>
-              </rect>
-              <text x={x+W/2} y={y-7} textAnchor="middle" fontSize={13} fontWeight={800} fill="#1a1a2e">{n.attendees}</text>
-              <text x={x+W/2} y={PH+20} textAnchor="middle" fontSize={12} fontWeight={700} fill="#444">{n.date}</text>
-              <text x={x+W/2} y={PH+36} textAnchor="middle" fontSize={11} fill="#aaa">{n.day}</text>
-              <text x={x+W/2} y={PH+52} textAnchor="middle" fontSize={9} fill="#CE0F3D" fontWeight={700}>EVENT</text>
+            <g key={d.date}>
+              {[{ n: d.adults, color: ADULTS, label: "adults" }, { n: d.kids, color: KIDS, label: "kids under 15" }].map((s, j) => {
+                const x = left + j * (BAR + GAP);
+                const h = s.n ? Math.max(3, (s.n / max) * PLOT) : 0;
+                return (
+                  <g key={s.label}>
+                    {h > 0 && <path d={bar(x, h)} fill={s.color}><title>{`${d.date}: ${s.n} ${s.label}`}</title></path>}
+                    <text x={x + BAR / 2} y={base - h - 6} textAnchor="middle" fontSize={12} fontWeight={700} fill="#1a1a2e">{s.n}</text>
+                  </g>
+                );
+              })}
+              <text x={8 + i * GROUP + GROUP / 2} y={base + 19} textAnchor="middle" fontSize={12} fontWeight={700} fill="#444">{d.date}</text>
+              <text x={8 + i * GROUP + GROUP / 2} y={base + 35} textAnchor="middle" fontSize={11} fill="#999">{d.day}</text>
             </g>
           );
         })}
       </svg>
-      <div style={{ display: "flex", gap: 16, fontSize: 12, color: "#aaa", marginTop: 8 }}>
-        <Dot color="#CE0F3D" label="Event days (May 27–31)" />
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 20, marginTop: 10 }}>
+        <Dot color={ADULTS} label={`Adults: ${adults} in total`} />
+        <Dot color={KIDS} label={`Kids under 15: ${kids} in total`} />
       </div>
     </div>
   );
@@ -888,12 +926,12 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-function ActionBtn({ icon, label, color, onClick, disabled = false }: {
+function ActionBtn({ icon, label, color, onClick }: {
   icon: string; label: string; color: string;
-  onClick?: () => void; disabled?: boolean;
+  onClick?: () => void;
 }) {
   return (
-    <button type="button" className={dash.action} onClick={onClick} disabled={disabled} style={{ background: disabled ? "#9ca3af" : color }}>
+    <button type="button" className={dash.action} onClick={onClick} style={{ background: color }}>
       {icon} {label}
     </button>
   );

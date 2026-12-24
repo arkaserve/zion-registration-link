@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { tellBrothersOfCancellation } from "@/lib/trips";
+import { promoteFromWaitlist } from "@/lib/waitlist";
 
 export async function POST(req: NextRequest) {
   const { token } = await req.json().catch(() => ({})) as { token?: string };
@@ -19,7 +21,7 @@ export async function POST(req: NextRequest) {
     .update({ status: "cancelled", status_updated_at: new Date().toISOString() })
     .eq("cancel_token", token)
     .neq("status", "cancelled")
-    .select("full_name, email, status")
+    .select("*")
     .single();
 
   if (error || !data) {
@@ -28,6 +30,10 @@ export async function POST(req: NextRequest) {
       { status: 404 }
     );
   }
+
+  // Only a first cancellation gets this far, so each Brother is told once.
+  await tellBrothersOfCancellation(data);
+  await promoteFromWaitlist(supabase);
 
   return NextResponse.json({ ok: true, name: data.full_name, email: data.email });
 }

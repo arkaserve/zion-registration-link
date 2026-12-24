@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { sendReminderEmail } from "@/lib/email";
+import { mailReady } from "@/lib/mailer";
 
 export async function GET(req: NextRequest) {
   // ── Auth ─────────────────────────────────────────────────────────
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ message: "Unauthorized." }, { status: 401 });
   }
 
-  if (!process.env.RESEND_API_KEY) {
+  if (!mailReady()) {
     return NextResponse.json({ message: "Email provider not configured." }, { status: 503 });
   }
 

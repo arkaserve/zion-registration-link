@@ -96,7 +96,7 @@ export default function HolyConvocationPage() {
           >
             <InfoCard icon="📅" title="Dates" value="May 27–31, 2027" />
             <InfoCard icon="📍" title="Location" value="Allen, Texas, USA" />
-            <InfoCard icon="🏛️" title="Venue" value="Courtyard by Marriott Allen" />
+            <InfoCard icon="🏛️" title="Venue" value={`${EVENT_CONFIG.venue}, ${EVENT_CONFIG.venueAddress}`} />
             <InfoCard icon="📞" title="Contact" value="To be announced" />
           </div>
         </section>

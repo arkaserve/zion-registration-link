@@ -6,7 +6,6 @@ const VALID_BASE = {
   full_name: "Priya Sharma",
   email: "priya@example.com",
   phone: "+1 555 123 4567",
-  address_line1: "123 Main St",
   city: "Irving",
   state_province: "TX",
   postal_code: "75038",
@@ -39,9 +38,8 @@ describe("validateRegistration — required fields", () => {
     expect(e.phone).toBeTruthy();
   });
 
-  it("requires address_line1", () => {
-    const e = validateRegistration({ ...VALID_BASE, address_line1: "" });
-    expect(e.address_line1).toBeTruthy();
+  it("does not ask for a street address", () => {
+    expect(validateRegistration({ ...VALID_BASE, arrival_time: "" })).toEqual({});
   });
 
   it("requires city", () => {
@@ -172,13 +170,9 @@ describe("validateRegistration — attendee count", () => {
 });
 
 describe("validateRegistration — transportation conditional", () => {
-  it("requires pickup_details when needs_transport is true", () => {
-    const e = validateRegistration({
-      ...VALID_BASE,
-      needs_transport: true,
-      pickup_details: "",
-    });
-    expect(e.pickup_details).toBeTruthy();
+  it("requires times and airport when needs_transport is true", () => {
+    const e = validateRegistration({ ...VALID_BASE, needs_transport: true });
+    expect(Object.keys(e).sort()).toEqual(["arrival_airport", "arrival_time", "departure_time"]);
   });
 
   it("does NOT require pickup_details when needs_transport is false", () => {
@@ -197,5 +191,47 @@ describe("validateRegistration — transportation conditional", () => {
       pickup_details: "DFW Terminal D, May 26 at 2 pm",
     });
     expect(e.pickup_details).toBeUndefined();
+  });
+});
+
+describe("validateRegistration — rides and children", () => {
+  const ride = {
+    ...VALID_BASE, needs_transport: true, arrival_time: "10:00", departure_time: "14:00",
+    arrival_airport: "DFW (Dallas/Fort Worth)",
+  };
+
+  it("accepts a complete ride request without extra notes", () => {
+    expect(validateRegistration(ride)).toEqual({});
+  });
+
+  it("needs the pickup place when it is not one of the airports", () => {
+    expect(validateRegistration({ ...ride, arrival_airport: "Other place" }).pickup_details).toBeTruthy();
+  });
+
+  it("checks the ZIP code", () => {
+    expect(validateRegistration({ ...VALID_BASE, postal_code: "7503" }).postal_code).toBeTruthy();
+    expect(validateRegistration({ ...VALID_BASE, postal_code: "75038-1234" })).toEqual({});
+  });
+
+  it("counts children inside the attendees, with at least one adult", () => {
+    const kids = { kid_names: ["Asha", "Ben"], kid_ages: ["6", "0"], kid_genders: ["Girl", "Boy"] };
+    expect(validateRegistration({ ...VALID_BASE, attendee_count: 3, ...kids })).toEqual({});
+    expect(validateRegistration({ ...VALID_BASE, attendee_count: 2, kid_names: ["Asha", "Ben"] }).kid_names).toBeTruthy();
+    expect(validateRegistration({ ...VALID_BASE, attendee_count: 3, kid_names: ["Asha", " "] }).kid_names).toBeTruthy();
+  });
+});
+
+describe("validateRegistration — each child's age and gender", () => {
+  const family = { ...VALID_BASE, attendee_count: 2, kid_names: ["Asha"] };
+
+  it("needs both", () => {
+    const e = validateRegistration(family);
+    expect(e.kid_ages).toBeTruthy();
+    expect(e.kid_genders).toBeTruthy();
+  });
+
+  it("only accepts ages under 15", () => {
+    expect(validateRegistration({ ...family, kid_ages: ["15"], kid_genders: ["Girl"] }).kid_ages).toBeTruthy();
+    expect(validateRegistration({ ...family, kid_ages: ["14"], kid_genders: ["Girl"] })).toEqual({});
   });
 });

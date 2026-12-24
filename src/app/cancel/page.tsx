@@ -87,17 +87,9 @@ function CancelPageInner() {
           </h1>
           <p style={{ color: "#555", fontSize: 15, marginBottom: 24 }}>
             {name ? `${name}'s registration has` : "Your registration has"} been cancelled.
-            We're sorry you won't be joining us — you are welcome to register again if plans change.
+            We're sorry you won't be joining us. If your plans change, please write to{" "}
+            <a href="mailto:hc2027@zionprayerhouse.org">hc2027@zionprayerhouse.org</a>.
           </p>
-          <Link
-            href="/holy-convocation-2027/register"
-            style={{
-              display: "block", background: "#1a1a2e", color: "#fff", borderRadius: 10,
-              padding: "14px 24px", fontSize: 15, fontWeight: 700, textDecoration: "none", marginBottom: 12,
-            }}
-          >
-            Register Again
-          </Link>
           <Link href="/" style={{ display: "block", color: "#888", fontSize: 14, textDecoration: "none" }}>
             ← Back to homepage
           </Link>

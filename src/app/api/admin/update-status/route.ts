@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { sendWaitlistPromotionEmail } from "@/lib/email";
+import { promoteFromWaitlist } from "@/lib/waitlist";
 import { notifyLark, cancellationLarkMessage } from "@/lib/lark";
 import { registrationLimit } from "@/lib/limit";
 
@@ -73,28 +73,7 @@ export async function PATCH(req: NextRequest) {
       })
     );
 
-    // Auto-promote the oldest waitlisted record
-    const { data: waitlisted } = await supabase
-      .from("hc2027_registrations")
-      .select("id, full_name, email, consent_email")
-      .eq("status", "waitlisted")
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .single();
-
-    if (waitlisted) {
-      await supabase
-        .from("hc2027_registrations")
-        .update({ status: "pending", status_updated_at: new Date().toISOString() })
-        .eq("id", waitlisted.id);
-
-      if (waitlisted.consent_email && process.env.RESEND_API_KEY) {
-        sendWaitlistPromotionEmail({
-          to: waitlisted.email,
-          name: waitlisted.full_name,
-        }).catch((err) => console.error("Waitlist promotion email failed:", err));
-      }
-    }
+    await promoteFromWaitlist(supabase);
   }
 
   return NextResponse.json({ ok: true, id: body.id, status: newStatus });

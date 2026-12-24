@@ -4,6 +4,7 @@ import SiteFooter from "@/components/SiteFooter";
 import RegistrationForm from "@/components/RegistrationForm";
 import PageBanner from "@/components/PageBanner";
 import InvitationGate from "@/components/InvitationGate";
+import { EVENT_CONFIG } from "@/types/registration";
 
 export const metadata: Metadata = {
   title: "Register — HOLY CONVOCATION 2027",
@@ -23,7 +24,9 @@ export default function RegisterPage() {
         <div style={{ marginBottom: 48 }}>
           <PageBanner eyebrow="Zion Prayer House, Dallas" title="Holy Convocation 2027">
             <p style={{ fontSize: 17, margin: "12px 0 0" }}>
-              May 27–31, 2027 &nbsp;·&nbsp; Courtyard by Marriott, Allen, Texas, USA
+              May 27–31, 2027 &nbsp;·&nbsp; {EVENT_CONFIG.venue}
+              <br />
+              {EVENT_CONFIG.venueAddress}
             </p>
           </PageBanner>
         </div>

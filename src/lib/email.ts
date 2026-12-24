@@ -1,7 +1,9 @@
-import { Resend } from "resend";
+import { sendMail } from "./mailer";
+import { EVENT_CONFIG } from "@/types/registration";
 
-const getResend = () => new Resend(process.env.RESEND_API_KEY ?? "placeholder");
-const FROM = () => process.env.RESEND_FROM_EMAIL ?? "Holy Convocation 2027 <noreply@zionprayerhouse.org>";
+// Names come from a public form, so they must not be read as HTML.
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // ─── Confirmation email ───────────────────────────────────────────────────────
 export async function sendConfirmationEmail(params: {
@@ -12,8 +14,9 @@ export async function sendConfirmationEmail(params: {
   departureDate: string;
   needsTransport: boolean;
   status: "pending" | "confirmed" | "waitlisted";
+  cancelUrl?: string;
 }) {
-  const { to, name, attendeeCount, arrivalDate, departureDate, needsTransport, status } = params;
+  const { to, name, attendeeCount, arrivalDate, departureDate, needsTransport, status, cancelUrl } = params;
 
   const statusNote =
     status === "waitlisted"
@@ -45,7 +48,7 @@ export async function sendConfirmationEmail(params: {
         <!-- Body -->
         <tr>
           <td style="padding:32px;">
-            <p style="font-size:18px;margin:0 0 20px;">Dear <strong>${name}</strong>,</p>
+            <p style="font-size:18px;margin:0 0 20px;">Dear <strong>${escapeHtml(name)}</strong>,</p>
             <p style="margin:0 0 20px;line-height:1.7;">
               Thank you for registering for <strong>HOLY CONVOCATION 2027</strong>. We are excited to have you join us!
             </p>
@@ -64,7 +67,7 @@ export async function sendConfirmationEmail(params: {
               </tr>
               <tr style="background:#f9f9f9;">
                 <td style="padding:10px 16px;font-weight:700;font-size:14px;">Location</td>
-                <td style="padding:10px 16px;font-size:14px;">Courtyard by Marriott, Allen, Texas, USA</td>
+                <td style="padding:10px 16px;font-size:14px;">${EVENT_CONFIG.venue}<br>${EVENT_CONFIG.venueAddress}</td>
               </tr>
               <tr>
                 <td style="padding:10px 16px;font-weight:700;font-size:14px;">Your arrival</td>
@@ -82,9 +85,13 @@ export async function sendConfirmationEmail(params: {
             </table>
 
             <p style="margin:20px 0;line-height:1.7;font-size:14px;color:#666;">
-              Further details about the venue, schedule, and accommodation will be shared as they are finalised.
+              Further details about the schedule and accommodation will be shared as they are finalised.
               Please keep this email as your registration record.
             </p>
+            ${cancelUrl ? `<p style="margin:0 0 20px;line-height:1.7;font-size:14px;color:#666;">
+              Unable to come after all? <a href="${escapeHtml(cancelUrl)}" style="color:#CE0F3D;">Cancel your registration</a>,
+              so that your place, room and ride can be given to others.
+            </p>` : ""}
 
             <p style="margin:0;line-height:1.7;font-size:14px;color:#666;">
               Blessings,<br>
@@ -110,8 +117,7 @@ export async function sendConfirmationEmail(params: {
 </body>
 </html>`;
 
-  return getResend().emails.send({
-    from: FROM(),
+  return sendMail({
     to,
     subject: `Registration Received — HOLY CONVOCATION 2027${status === "waitlisted" ? " (Waitlist)" : ""}`,
     html,
@@ -145,7 +151,7 @@ export async function sendReminderEmail(params: {
 
         <tr>
           <td style="padding:32px;">
-            <p style="font-size:18px;margin:0 0 20px;">Dear <strong>${name}</strong>,</p>
+            <p style="font-size:18px;margin:0 0 20px;">Dear <strong>${escapeHtml(name)}</strong>,</p>
             <p style="font-size:18px;font-weight:700;color:#CE0F3D;margin:0 0 16px;">HOLY CONVOCATION 2027 begins in just 5 days!</p>
             <p style="margin:0 0 20px;line-height:1.7;">
               We are looking forward to welcoming you to Allen, Texas for five days of worship,
@@ -155,10 +161,11 @@ export async function sendReminderEmail(params: {
             <div style="background:#f0f9ff;border-left:4px solid #CE0F3D;padding:16px 20px;margin:0 0 24px;border-radius:0 6px 6px 0;">
               <p style="margin:0 0 8px;font-weight:700;">Your arrival: <span style="color:#CE0F3D;">${arrivalDate}</span></p>
               ${needsTransport ? '<p style="margin:0;font-size:14px;color:#555;">🚗 You requested transportation — our team will reach out shortly with pickup details.</p>' : ""}
+              <p style="margin:8px 0 0;font-size:14px;">📍 ${EVENT_CONFIG.venue}, ${EVENT_CONFIG.venueAddress}</p>
             </div>
 
             <p style="margin:0 0 16px;line-height:1.7;font-size:14px;color:#666;">
-              Further details about the venue, accommodation, and programme will be shared soon.
+              Further details about accommodation and the programme will be shared soon.
               If you have any urgent questions, please contact the organiser team
               (contact details to be announced).
             </p>
@@ -185,8 +192,7 @@ export async function sendReminderEmail(params: {
 </body>
 </html>`;
 
-  return getResend().emails.send({
-    from: FROM(),
+  return sendMail({
     to,
     subject: "5 Days to Go — HOLY CONVOCATION 2027 Reminder",
     html,
@@ -202,17 +208,16 @@ export async function sendWaitlistPromotionEmail(params: {
 <html lang="en">
 <body style="font-family:Helvetica,Arial,sans-serif;background:#f5f5f5;padding:32px;">
 <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;">
-  <h2 style="color:#166534;">Great news, ${params.name}!</h2>
+  <h2 style="color:#166534;">Great news, ${escapeHtml(params.name)}!</h2>
   <p>A spot has opened up at <strong>HOLY CONVOCATION 2027</strong> and you have been moved from the waitlist to <strong>confirmed</strong> status.</p>
-  <p>Event: May 27–31, 2027 · Allen, Texas, USA</p>
+  <p>Event: May 27–31, 2027<br>Venue: ${EVENT_CONFIG.venue}, ${EVENT_CONFIG.venueAddress}</p>
   <p>No further action is required. The organiser team will follow up with event details.</p>
   <p style="margin-top:24px;color:#555;">Blessings,<br><strong>Zion Prayer House Team</strong></p>
 </div>
 </body>
 </html>`;
 
-  return getResend().emails.send({
-    from: FROM(),
+  return sendMail({
     to: params.to,
     subject: "You have been confirmed — HOLY CONVOCATION 2027",
     html,

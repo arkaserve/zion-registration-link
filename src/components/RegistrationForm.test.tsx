@@ -12,10 +12,9 @@ function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByLabelText(/full name/i), "Priya Sharma");
     await user.type(screen.getByLabelText(/email address/i), "priya@example.com");
     await user.type(screen.getByLabelText(/phone/i), "+1 555 123 4567");
-    await user.type(screen.getByLabelText(/street address/i), "123 Main St");
     await user.type(screen.getByLabelText(/city/i), "Irving");
     await user.selectOptions(document.getElementById("state_province") as HTMLSelectElement, "Texas");
-    await user.type(screen.getByLabelText(/postal code/i), "75038");
+    await user.type(screen.getByLabelText(/zip code/i), "75038");
 
     await user.selectOptions(screen.getByLabelText(/registration type/i), "family");
 
@@ -34,7 +33,8 @@ describe("RegistrationForm — renders", () => {
     expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/phone/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/street address/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/street address|apartment/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/zip code/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/city/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/arrival date/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/departure date/i)).toBeInTheDocument();
@@ -46,9 +46,9 @@ describe("RegistrationForm — renders", () => {
     expect(screen.getByLabelText(/receive event updates by email/i)).not.toBeChecked();
   });
 
-  it("transportation pickup field is hidden by default", () => {
+  it("ride details are hidden by default", () => {
     render(<RegistrationForm />);
-    expect(screen.queryByLabelText(/pickup location/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/arrival time|flight number|arrival airport/i)).not.toBeInTheDocument();
   });
 
   it("contains a privacy notice link", () => {
@@ -107,30 +107,65 @@ describe("RegistrationForm — validation", () => {
 });
 
 describe("RegistrationForm — transportation conditional", () => {
-  it("shows pickup field when transportation checkbox is checked", async () => {
-    const user = userEvent.setup();
-    render(<RegistrationForm />);
-    await user.click(screen.getByLabelText(/transportation needed/i));
-    expect(screen.getByLabelText(/pickup location/i)).toBeInTheDocument();
-  });
-
-  it("hides pickup field when transportation is unchecked again", async () => {
+  it("shows times, airport and flight when transportation is needed, and hides them again", async () => {
     const user = userEvent.setup();
     render(<RegistrationForm />);
     const cb = screen.getByLabelText(/transportation needed/i);
     await user.click(cb);
+    for (const label of [/arrival time/i, /departure time/i, /arrival airport/i, /arrival airline/i]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
     await user.click(cb);
-    expect(screen.queryByLabelText(/pickup location/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/departure time/i)).not.toBeInTheDocument();
   });
 
-  it("requires pickup details when transport is checked", async () => {
+  it("requires both times and the airport", async () => {
     const user = userEvent.setup();
     render(<RegistrationForm />);
     await user.click(screen.getByLabelText(/transportation needed/i));
     await user.click(screen.getByRole("button", { name: /submit registration/i }));
     await waitFor(() => {
-      expect(screen.getByText(/pickup location or details/i)).toBeInTheDocument();
+      expect(screen.getByText(/arrival time is required/i)).toBeInTheDocument();
+      expect(screen.getByText(/departure time is required/i)).toBeInTheDocument();
+      expect(screen.getByText(/where to pick you up/i)).toBeInTheDocument();
     });
+  });
+});
+
+describe("RegistrationForm — children", () => {
+  it("counts each child added on top of the adults", async () => {
+    const user = userEvent.setup();
+    render(<RegistrationForm />);
+    expect(screen.queryByRole("button", { name: /add a child/i })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/registration type/i), "family");
+    const attendees = screen.getByLabelText(/number of adults/i);
+    expect(screen.queryByLabelText(/child 1 name/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /add a child/i }));
+    expect(screen.getByLabelText(/child 1 name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/child 1 age/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/child 1 gender/i)).toBeInTheDocument();
+    expect(attendees).toHaveValue(2);
+
+    await user.click(screen.getByRole("button", { name: /add another child/i }));
+    expect(attendees).toHaveValue(2);
+    expect(screen.getByText(/total attending: 4 \(2 adults \+ 2 children\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /remove child 2/i }));
+    expect(screen.getByText(/total attending: 3 \(2 adults \+ 1 child\)/i)).toBeInTheDocument();
+  });
+
+  it("removes the child that was chosen", async () => {
+    const user = userEvent.setup();
+    render(<RegistrationForm />);
+    await user.selectOptions(screen.getByLabelText(/registration type/i), "family");
+    await user.click(screen.getByRole("button", { name: /add a child/i }));
+    await user.click(screen.getByRole("button", { name: /add another child/i }));
+    await user.type(screen.getByLabelText(/child 1 name/i), "Asha");
+    await user.type(screen.getByLabelText(/child 2 name/i), "Ben");
+    await user.click(screen.getByRole("button", { name: /remove child 1/i }));
+    expect(screen.getByLabelText(/child 1 name/i)).toHaveValue("Ben");
+    expect(screen.queryByLabelText(/child 2 name/i)).not.toBeInTheDocument();
   });
 });
 
@@ -147,6 +182,17 @@ describe("RegistrationForm — submission", () => {
     await user.click(screen.getByRole("button", { name: /submit registration/i }));
     await waitFor(() => {
       expect(screen.getByText(/registration successful/i)).toBeInTheDocument();
+    });
+  });
+
+  it("says so when the guest is put on the waitlist", async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 201, json: async () => ({ ok: true, status: "waitlisted" }) });
+    const user = userEvent.setup();
+    render(<RegistrationForm />);
+    await fillValidForm(user)();
+    await user.click(screen.getByRole("button", { name: /submit registration/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/you are on the waitlist/i)).toBeInTheDocument();
     });
   });
 
@@ -225,5 +271,25 @@ describe("RegistrationForm — consent defaults", () => {
     expect(emailCb).toBeChecked();
     await user.click(emailCb);
     expect(emailCb).not.toBeChecked();
+  });
+});
+
+describe("RegistrationForm — error messages", () => {
+  it("shows no error once a state is chosen", async () => {
+    const user = userEvent.setup();
+    render(<RegistrationForm />);
+    await user.selectOptions(screen.getByLabelText(/^state/i), "AR");
+    expect(screen.queryByText(/please select your state/i)).not.toBeInTheDocument();
+  });
+
+  it("clears a message as soon as the field is corrected", async () => {
+    const user = userEvent.setup();
+    render(<RegistrationForm />);
+    const name = screen.getByLabelText(/full name/i);
+    await user.click(name);
+    await user.tab(); // left empty
+    const message = screen.getByRole("alert").textContent!;
+    await user.type(name, "Asha Rao");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
   });
 });

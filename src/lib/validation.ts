@@ -1,4 +1,4 @@
-import { RegistrationFormData, EVENT_CONFIG } from "@/types/registration";
+import { RegistrationFormData, EVENT_CONFIG, OTHER_PLACE, KID_GENDERS } from "@/types/registration";
 
 export interface ValidationErrors {
   [field: string]: string;
@@ -24,10 +24,13 @@ export function validateRegistration(data: Partial<RegistrationFormData>): Valid
     errors.phone = "Please enter a valid phone number including country code (e.g. +1 555 555 5555).";
   }
 
-  if (!data.address_line1?.trim()) errors.address_line1 = "Street address is required.";
   if (!data.city?.trim()) errors.city = "City is required.";
   if (!data.state_province?.trim()) errors.state_province = "Please select your state.";
-  if (!data.postal_code?.trim()) errors.postal_code = "Postal code is required.";
+  if (!data.postal_code?.trim()) {
+    errors.postal_code = "ZIP code is required.";
+  } else if (!/^\d{5}(-\d{4})?$/.test(data.postal_code.trim())) {
+    errors.postal_code = "Please enter a 5-digit ZIP code.";
+  }
 
   // Date validation
   const arrival = data.arrival_date;
@@ -67,9 +70,39 @@ export function validateRegistration(data: Partial<RegistrationFormData>): Valid
     errors.attendee_count = "Please enter 2 or more for a family.";
   }
 
-  // Transportation conditional
-  if (data.needs_transport && !data.pickup_details?.trim()) {
-    errors.pickup_details = "Please provide pickup location or details when transportation is requested.";
+  // Transportation: a ride needs to know when and where
+  if (data.needs_transport) {
+    if (!data.arrival_time) errors.arrival_time = "Arrival time is required for pickup.";
+    if (!data.departure_time) errors.departure_time = "Departure time is required for drop-off.";
+    if (!data.arrival_airport) {
+      errors.arrival_airport = "Please choose where to pick you up.";
+    } else if (data.arrival_airport === OTHER_PLACE && !data.pickup_details?.trim()) {
+      errors.pickup_details = "Please tell us the pickup location or details.";
+    }
+    if (arrival && arrival === departure && data.arrival_time && data.departure_time && data.departure_time <= data.arrival_time) {
+      errors.departure_time = "Departure time must be after the arrival time.";
+    }
+  }
+
+  // Children under 15 are part of the attendee count, with at least one adult
+  const kids = Array.isArray(data.kid_names) ? data.kid_names : [];
+  if (kids.length > 0) {
+    if (type !== "family") {
+      errors.kid_names = "Children can only be added to a family registration.";
+    } else if (kids.length > count - 1) {
+      errors.kid_names = "Please include at least one adult.";
+    } else if (kids.some((name) => !String(name).trim())) {
+      errors.kid_names = "Please enter each child's name.";
+    }
+
+    const ages = Array.isArray(data.kid_ages) ? data.kid_ages : [];
+    if (kids.some((_, i) => !/^(\d|1[0-4])$/.test(String(ages[i] ?? "")))) {
+      errors.kid_ages = "Please choose each child's age.";
+    }
+    const genders: string[] = Array.isArray(data.kid_genders) ? data.kid_genders : [];
+    if (kids.some((_, i) => !(KID_GENDERS as readonly string[]).includes(genders[i]))) {
+      errors.kid_genders = "Please choose each child's gender.";
+    }
   }
 
   return errors;

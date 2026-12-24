@@ -1,15 +1,16 @@
 /**
  * Emails a Brother when a pickup or drop is given to them or taken away.
- * Needs SMTP_HOST, SMTP_USER, SMTP_PASSWORD and BROTHER_EMAILS (see .env.local.example).
+ * Needs BROTHER_EMAILS and a way to send mail (see mailer.ts and .env.local.example).
  * Server only.
  */
-import nodemailer from "nodemailer";
+import { mailReady, sendMail } from "./mailer";
 
-export type Alert = { brother: string; leg: "pickup" | "drop"; change: "assigned" | "removed" };
+export type Alert = { brother: string; leg: "pickup" | "drop"; change: "assigned" | "removed" | "cancelled" };
 export type AlertResult = Alert & { sent: boolean; reason?: "not-set-up" | "no-address" | "failed" };
 export type Trip = {
   guest: string; phone: string; city: string; people: number;
   date: string; time: string; pickupAt: string;
+  flight?: string; bags?: number; carSeats?: number; kids?: number;
 };
 
 const nameKey = (name: string) => name.replace(/^\s*bro(\.|\s)/i, "").trim().toLowerCase();
@@ -33,6 +34,12 @@ function when({ date, time }: Trip): string {
 
 export function alertMessage({ brother, leg, change }: Alert, trip: Trip) {
   const job = leg === "pickup" ? "pick up" : "drop off";
+  if (change === "cancelled") {
+    return {
+      subject: `HC 2027: ${trip.guest} has cancelled`,
+      text: `Dear ${brother},\n\n${trip.guest} has cancelled their registration, so there is no ${leg === "pickup" ? "pickup" : "drop-off"} to do (${when(trip)}). No action is needed.\n\nZion Prayer House`,
+    };
+  }
   if (change === "removed") {
     return {
       subject: `HC 2027: you no longer need to ${job} ${trip.guest}`,
@@ -41,11 +48,14 @@ export function alertMessage({ brother, leg, change }: Alert, trip: Trip) {
   }
   const lines = [
     `Guest: ${trip.guest}`,
-    `People: ${trip.people}`,
+    `People: ${trip.people}${trip.kids ? ` (${trip.kids} under 15)` : ""}`,
     `Phone: ${trip.phone}`,
     trip.city && `City: ${trip.city}`,
     `${leg === "pickup" ? "Arrives" : "Leaves"}: ${when(trip)}`,
-    leg === "pickup" && trip.pickupAt && `Pick up at: ${trip.pickupAt}`,
+    trip.pickupAt && `${leg === "pickup" ? "Pick up at" : "Drop off at"}: ${trip.pickupAt}`,
+    trip.flight && `Flight: ${trip.flight}`,
+    !!trip.bags && `Bags: ${trip.bags}`,
+    !!trip.carSeats && `Child car seats needed: ${trip.carSeats}`,
   ].filter(Boolean);
   return {
     subject: `HC 2027: ${job} ${trip.guest}, ${when(trip)}`,
@@ -55,25 +65,13 @@ export function alertMessage({ brother, leg, change }: Alert, trip: Trip) {
 
 /** Never throws: the assignment is already saved, so a mail problem is only reported. */
 export async function sendAlert(alert: Alert, trip: Trip): Promise<AlertResult> {
-  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASSWORD: password } = process.env;
-  if (!host || !user || !password) return { ...alert, sent: false, reason: "not-set-up" };
+  if (!mailReady()) return { ...alert, sent: false, reason: "not-set-up" };
 
   const to = brotherEmail(alert.brother);
   if (!to) return { ...alert, sent: false, reason: "no-address" };
 
-  const port = Number(process.env.SMTP_PORT) || 465;
   try {
-    const transport = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
-      // Google shows app passwords in groups of four; the spaces are not part of it.
-      auth: { user, pass: host.includes("gmail") ? password.replace(/\s/g, "") : password },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 15_000,
-    });
-    await transport.sendMail({ from: process.env.SMTP_FROM || user, to, ...alertMessage(alert, trip) });
+    await sendMail({ to, ...alertMessage(alert, trip) });
     return { ...alert, sent: true };
   } catch (error) {
     console.error("Brother alert failed:", error instanceof Error ? error.message : error);

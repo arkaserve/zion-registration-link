@@ -33,7 +33,7 @@ export default function SiteHeader() {
             alt="Zion Prayer House"
             width={224}
             height={60}
-            style={{ display: "block", width: "clamp(240px, 22vw, 320px)", height: "auto" }}
+            style={{ display: "block", width: "min(clamp(240px, 22vw, 320px), calc(100vw - 104px))", height: "auto" }}
             priority
           />
         </Link>
@@ -57,7 +57,8 @@ export default function SiteHeader() {
             display: "none",
             flexDirection: "column",
             gap: 5,
-            padding: 4,
+            padding: "14px 10px",
+            marginRight: -10,
           }}
           className="show-mobile"
         >
